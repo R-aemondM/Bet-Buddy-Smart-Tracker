@@ -166,3 +166,122 @@ export function formatMarketName(type: string): string {
     .join(' ')
     .replace(/Over\/under/g, 'Over/Under');
 }
+
+// ==========================================
+// Versus Mode Types & Helpers
+// ==========================================
+
+export enum VersusBetStatus {
+  PENDING = 'PENDING',
+  PLAYER_A_WON = 'PLAYER_A_WON',
+  PLAYER_B_WON = 'PLAYER_B_WON',
+  PUSH = 'PUSH',
+  VOID = 'VOID',
+}
+
+export interface VersusPlayer {
+  id: string;
+  name: string;
+  startingBalance: number;
+  color: string; // Hex or semantic accent identifier
+}
+
+export interface VersusBetSide {
+  playerId: string;
+  market: BetType;
+  selection: string;
+  stake: number; // Bet portion put into the pot by this player
+  status: LegStatus;
+  resultScore?: string;
+  notes?: string;
+}
+
+export interface VersusBet {
+  id: string;
+  createdAt: number;
+  matchName: string;
+  league?: string;
+  date: string; // YYYY-MM-DD
+  sideA: VersusBetSide;
+  sideB: VersusBetSide;
+  status: VersusBetStatus;
+  groundingUrls?: string[];
+  settledAt?: number;
+}
+
+export interface VersusPlayerSummary {
+  player: VersusPlayer;
+  currentBalance: number;
+  pendingStaked: number;
+  wins: number;
+  losses: number;
+  pushes: number;
+  totalSettled: number;
+  winRate: number;
+  netProfit: number; // Total won from friends minus total lost to friends
+  totalWagered: number;
+  biggestWin: number;
+  form: ('W' | 'L' | 'P')[];
+}
+
+export const calculateVersusStatus = (statusA: LegStatus, statusB: LegStatus): VersusBetStatus => {
+  if (statusA === LegStatus.PENDING || statusB === LegStatus.PENDING) {
+    return VersusBetStatus.PENDING;
+  }
+  if (statusA === LegStatus.VOID && statusB === LegStatus.VOID) {
+    return VersusBetStatus.VOID;
+  }
+  if (statusA === LegStatus.VOID || statusB === LegStatus.VOID) {
+    return VersusBetStatus.PUSH;
+  }
+  if (statusA === LegStatus.WON && statusB === LegStatus.LOST) {
+    return VersusBetStatus.PLAYER_A_WON;
+  }
+  if (statusB === LegStatus.WON && statusA === LegStatus.LOST) {
+    return VersusBetStatus.PLAYER_B_WON;
+  }
+  // Both WON or both LOST -> Push (no winner, stakes returned)
+  return VersusBetStatus.PUSH;
+};
+
+export const getPlayerNetForBet = (bet: VersusBet, playerId: string): number => {
+  const isA = bet.sideA.playerId === playerId;
+  const isB = bet.sideB.playerId === playerId;
+  if (!isA && !isB) return 0;
+
+  if (bet.status === VersusBetStatus.PLAYER_A_WON) {
+    return isA ? bet.sideB.stake : -bet.sideB.stake;
+  }
+  if (bet.status === VersusBetStatus.PLAYER_B_WON) {
+    return isB ? bet.sideA.stake : -bet.sideA.stake;
+  }
+  return 0;
+};
+
+export const calculateVersusPlayerBalance = (player: VersusPlayer, bets: VersusBet[]): {
+  currentBalance: number;
+  pendingStaked: number;
+  netProfit: number;
+} => {
+  let netProfit = 0;
+  let pendingStaked = 0;
+
+  bets.forEach(bet => {
+    const isA = bet.sideA.playerId === player.id;
+    const isB = bet.sideB.playerId === player.id;
+    if (!isA && !isB) return;
+
+    if (bet.status === VersusBetStatus.PENDING) {
+      pendingStaked += isA ? bet.sideA.stake : bet.sideB.stake;
+    } else {
+      netProfit += getPlayerNetForBet(bet, player.id);
+    }
+  });
+
+  return {
+    currentBalance: player.startingBalance + netProfit - pendingStaked,
+    pendingStaked,
+    netProfit,
+  };
+};
+

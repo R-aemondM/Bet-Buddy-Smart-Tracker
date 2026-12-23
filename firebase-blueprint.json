@@ -1,0 +1,409 @@
+{
+  "entities": {
+    "AdminMarker": {
+      "title": "AdminMarker",
+      "description": "Marker document granting admin privileges to a specific user UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "grantedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "grantedAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user settings and solo bankroll preferences (no PII exposed to other users).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "startingBalance": {
+          "type": "number"
+        },
+        "currency": {
+          "type": "string",
+          "enum": ["USD", "GBP", "ZAR", "EUR"]
+        },
+        "customLeagues": {
+          "type": "array",
+          "description": "Bounded list of up to 30 custom league names."
+        },
+        "activeRoomId": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "startingBalance", "currency", "customLeagues", "updatedAt"]
+    },
+    "SoloSlip": {
+      "title": "SoloSlip",
+      "description": "Private personal betting slip belonging strictly to one user.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAtMs": {
+          "type": "number"
+        },
+        "legs": {
+          "type": "array",
+          "description": "1 to 20 bet leg maps."
+        },
+        "stake": {
+          "type": "number"
+        },
+        "odds": {
+          "type": "number"
+        },
+        "potentialReturn": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["PENDING", "WON", "LOST", "VOID"]
+        },
+        "folder": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "groundingUrls": {
+          "type": "array",
+          "description": "Up to 10 optional source URLs."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "ownerId", "createdAtMs", "legs", "stake", "odds", "potentialReturn", "status", "createdAt", "updatedAt"]
+    },
+    "RoomLink": {
+      "title": "RoomLink",
+      "description": "Private user index linking to a Versus room the user has joined.",
+      "type": "object",
+      "properties": {
+        "roomId": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 12,
+          "pattern": "^[A-Z0-9]+$"
+        },
+        "roomName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["roomId", "roomName", "ownerId", "joinedAt"]
+    },
+    "VersusRoom": {
+      "title": "VersusRoom",
+      "description": "Shared online Versus room identified by a short uppercase invite code.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 12,
+          "pattern": "^[A-Z0-9]+$"
+        },
+        "code": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 12,
+          "pattern": "^[A-Z0-9]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "startingBalance": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "code", "name", "ownerId", "startingBalance", "createdAt", "updatedAt"]
+    },
+    "RoomMember": {
+      "title": "RoomMember",
+      "description": "Public-to-room member entry with separate Versus starting balance (no email PII).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "roomId": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 12,
+          "pattern": "^[A-Z0-9]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "color": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "startingBalance": {
+          "type": "number"
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "roomId", "displayName", "color", "startingBalance", "joinedAt", "updatedAt"]
+    },
+    "OnlineVersusBet": {
+      "title": "OnlineVersusBet",
+      "description": "Head-to-head duel bet shared among members of a Versus room.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "roomId": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 12,
+          "pattern": "^[A-Z0-9]+$"
+        },
+        "createdBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAtMs": {
+          "type": "number"
+        },
+        "matchName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "league": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "date": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "sideA": {
+          "type": "object"
+        },
+        "sideB": {
+          "type": "object"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["PENDING", "PLAYER_A_WON", "PLAYER_B_WON", "PUSH", "VOID"]
+        },
+        "settledAtMs": {
+          "type": "number"
+        },
+        "groundingUrls": {
+          "type": "array"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "roomId", "createdBy", "createdAtMs", "matchName", "date", "sideA", "sideB", "status", "createdAt", "updatedAt"]
+    },
+    "MatchResult": {
+      "title": "MatchResult",
+      "description": "Official match result entered once by an admin to deterministically grade all matching slips and duels.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "matchName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "homeTeam": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "awayTeam": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "league": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "date": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["FT", "VOID"]
+        },
+        "homeGoals": {
+          "type": "number"
+        },
+        "awayGoals": {
+          "type": "number"
+        },
+        "htHomeGoals": {
+          "type": "number"
+        },
+        "htAwayGoals": {
+          "type": "number"
+        },
+        "homeCorners": {
+          "type": "number"
+        },
+        "awayCorners": {
+          "type": "number"
+        },
+        "homeCards": {
+          "type": "number"
+        },
+        "awayCards": {
+          "type": "number"
+        },
+        "redCard": {
+          "type": "boolean"
+        },
+        "firstTeamToScore": {
+          "type": "string",
+          "enum": ["HOME", "AWAY", "NONE"]
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "published": {
+          "type": "boolean"
+        },
+        "enteredBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "matchName", "homeTeam", "awayTeam", "date", "status", "homeGoals", "awayGoals", "published", "enteredBy", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminMarker" },
+      "description": "Explicit admin UID markers checked by Firestore rules."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user settings and solo starting balance."
+    },
+    "/users/{userId}/slips/{slipId}": {
+      "schema": { "$ref": "#/entities/SoloSlip" },
+      "description": "Private personal betting slips owned strictly by userId."
+    },
+    "/users/{userId}/roomLinks/{roomId}": {
+      "schema": { "$ref": "#/entities/RoomLink" },
+      "description": "Private index of online Versus rooms joined by userId."
+    },
+    "/rooms/{roomId}": {
+      "schema": { "$ref": "#/entities/VersusRoom" },
+      "description": "Shared online Versus room metadata indexed by invite code."
+    },
+    "/rooms/{roomId}/members/{memberUid}": {
+      "schema": { "$ref": "#/entities/RoomMember" },
+      "description": "Room membership records and separate Versus starting balances."
+    },
+    "/rooms/{roomId}/bets/{betId}": {
+      "schema": { "$ref": "#/entities/OnlineVersusBet" },
+      "description": "Head-to-head Versus duels scoped to a specific room."
+    },
+    "/matchResults/{matchId}": {
+      "schema": { "$ref": "#/entities/MatchResult" },
+      "description": "Official match results entered by admins for deterministic grading."
+    }
+  }
+}

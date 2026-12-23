@@ -1,0 +1,359 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ==========================================
+    // Global Primitives & Identity Helpers
+    // ==========================================
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidRoomCode(code) {
+      return code is string && code.size() >= 4 && code.size() <= 12 && code.matches('^[A-Z0-9]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'alyssarm2508@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isRoomMember(roomId) {
+      return isVerified() && exists(/databases/$(database)/documents/rooms/$(roomId)/members/$(request.auth.uid));
+    }
+
+    function isRoomOwner(roomId) {
+      return isVerified() &&
+        exists(/databases/$(database)/documents/rooms/$(roomId)) &&
+        get(/databases/$(database)/documents/rooms/$(roomId)).data.ownerId == request.auth.uid;
+    }
+
+    function isOptionalString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptionalNumber(data, key, minVal, maxVal) {
+      return !(key in data) || (data[key] is number && data[key] >= minVal && data[key] <= maxVal);
+    }
+
+    function isOptionalBool(data, key) {
+      return !(key in data) || (data[key] is bool);
+    }
+
+    // ==========================================
+    // Validation Blueprints (Anti-Update-Gap)
+    // ==========================================
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'startingBalance', 'currency', 'customLeagues', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'startingBalance', 'currency', 'customLeagues', 'activeRoomId', 'updatedAt']) &&
+        data.uid == userId &&
+        data.uid is string && data.uid.size() <= 128 && data.uid.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
+        data.startingBalance is number && data.startingBalance >= -100000000 && data.startingBalance <= 100000000 &&
+        data.currency in ['USD', 'GBP', 'ZAR', 'EUR'] &&
+        data.customLeagues is list && data.customLeagues.size() <= 30 &&
+        (data.customLeagues.size() == 0 || (data.customLeagues[0] is string && data.customLeagues[0].size() <= 60)) &&
+        isOptionalString(data, 'activeRoomId', 16) &&
+        data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidSoloSlip(data, userId, slipId) {
+      return data.keys().hasAll(['id', 'ownerId', 'createdAtMs', 'legs', 'stake', 'odds', 'potentialReturn', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'ownerId', 'createdAtMs', 'legs', 'stake', 'odds', 'potentialReturn', 'status', 'folder', 'groundingUrls', 'createdAt', 'updatedAt']) &&
+        data.id == slipId && isValidId(data.id) &&
+        data.ownerId == userId && isValidId(data.ownerId) &&
+        data.createdAtMs is number && data.createdAtMs > 0 &&
+        data.legs is list && data.legs.size() >= 1 && data.legs.size() <= 20 &&
+        data.legs[0] is map &&
+        data.stake is number && data.stake > 0 && data.stake <= 100000000 &&
+        data.odds is number && data.odds >= 1 && data.odds <= 1000000 &&
+        data.potentialReturn is number && data.potentialReturn >= 0 && data.potentialReturn <= 1000000000 &&
+        data.status in ['PENDING', 'WON', 'LOST', 'VOID'] &&
+        isOptionalString(data, 'folder', 60) &&
+        (!( 'groundingUrls' in data ) || (
+          data.groundingUrls is list && data.groundingUrls.size() <= 10 &&
+          (data.groundingUrls.size() == 0 || (data.groundingUrls[0] is string && data.groundingUrls[0].size() <= 500))
+        )) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidRoomLink(data, roomId) {
+      return data.keys().hasAll(['roomId', 'roomName', 'ownerId', 'joinedAt']) &&
+        data.keys().hasOnly(['roomId', 'roomName', 'ownerId', 'joinedAt']) &&
+        data.roomId == roomId && isValidRoomCode(data.roomId) &&
+        data.roomName is string && data.roomName.size() >= 2 && data.roomName.size() <= 60 &&
+        isValidId(data.ownerId) &&
+        data.joinedAt is timestamp;
+    }
+
+    function isValidVersusRoom(data, roomId) {
+      return data.keys().hasAll(['id', 'code', 'name', 'ownerId', 'startingBalance', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'code', 'name', 'ownerId', 'startingBalance', 'createdAt', 'updatedAt']) &&
+        data.id == roomId && isValidRoomCode(data.id) &&
+        data.code == roomId && isValidRoomCode(data.code) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 60 &&
+        isValidId(data.ownerId) &&
+        data.startingBalance is number && data.startingBalance >= 1 && data.startingBalance <= 100000000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidRoomMember(data, roomId, memberUid) {
+      return data.keys().hasAll(['uid', 'roomId', 'displayName', 'color', 'startingBalance', 'joinedAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'roomId', 'displayName', 'color', 'startingBalance', 'joinedAt', 'updatedAt']) &&
+        data.uid == memberUid && isValidId(data.uid) &&
+        data.roomId == roomId && isValidRoomCode(data.roomId) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 40 &&
+        data.color is string && data.color.matches('^#[0-9a-fA-F]{6}$') &&
+        data.startingBalance is number && data.startingBalance >= -100000000 && data.startingBalance <= 100000000 &&
+        data.joinedAt is timestamp &&
+        data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidVersusSide(side) {
+      return side is map &&
+        side.keys().hasAll(['playerId', 'market', 'selection', 'stake', 'status']) &&
+        side.keys().hasOnly(['playerId', 'market', 'selection', 'stake', 'status', 'resultScore', 'notes']) &&
+        isValidId(side.playerId) &&
+        side.market is string && side.market.size() >= 1 && side.market.size() <= 50 &&
+        side.selection is string && side.selection.size() >= 1 && side.selection.size() <= 100 &&
+        side.stake is number && side.stake > 0 && side.stake <= 100000000 &&
+        side.status in ['PENDING', 'WON', 'LOST', 'VOID'] &&
+        isOptionalString(side, 'resultScore', 40) &&
+        isOptionalString(side, 'notes', 300);
+    }
+
+    function isValidOnlineVersusBet(data, roomId, betId) {
+      return data.keys().hasAll(['id', 'roomId', 'createdBy', 'createdAtMs', 'matchName', 'date', 'sideA', 'sideB', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'roomId', 'createdBy', 'createdAtMs', 'matchName', 'league', 'date', 'sideA', 'sideB', 'status', 'settledAtMs', 'groundingUrls', 'createdAt', 'updatedAt']) &&
+        data.id == betId && isValidId(data.id) &&
+        data.roomId == roomId && isValidRoomCode(data.roomId) &&
+        isValidId(data.createdBy) &&
+        data.createdAtMs is number && data.createdAtMs > 0 &&
+        data.matchName is string && data.matchName.size() >= 2 && data.matchName.size() <= 100 &&
+        isOptionalString(data, 'league', 60) &&
+        data.date is string && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+        isValidVersusSide(data.sideA) &&
+        isValidVersusSide(data.sideB) &&
+        data.sideA.playerId != data.sideB.playerId &&
+        data.status in ['PENDING', 'PLAYER_A_WON', 'PLAYER_B_WON', 'PUSH', 'VOID'] &&
+        isOptionalNumber(data, 'settledAtMs', 0, 9999999999999) &&
+        (!( 'groundingUrls' in data ) || (
+          data.groundingUrls is list && data.groundingUrls.size() <= 10 &&
+          (data.groundingUrls.size() == 0 || (data.groundingUrls[0] is string && data.groundingUrls[0].size() <= 500))
+        )) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidMatchResult(data, matchId) {
+      return data.keys().hasAll(['id', 'matchName', 'homeTeam', 'awayTeam', 'date', 'status', 'homeGoals', 'awayGoals', 'published', 'enteredBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'matchName', 'homeTeam', 'awayTeam', 'league', 'date', 'status', 'homeGoals', 'awayGoals', 'htHomeGoals', 'htAwayGoals', 'homeCorners', 'awayCorners', 'homeCards', 'awayCards', 'redCard', 'firstTeamToScore', 'notes', 'published', 'enteredBy', 'createdAt', 'updatedAt']) &&
+        data.id == matchId && isValidId(data.id) &&
+        data.matchName is string && data.matchName.size() >= 2 && data.matchName.size() <= 100 &&
+        data.homeTeam is string && data.homeTeam.size() >= 1 && data.homeTeam.size() <= 60 &&
+        data.awayTeam is string && data.awayTeam.size() >= 1 && data.awayTeam.size() <= 60 &&
+        isOptionalString(data, 'league', 60) &&
+        data.date is string && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
+        data.status in ['FT', 'VOID'] &&
+        data.homeGoals is number && data.homeGoals >= 0 && data.homeGoals <= 50 &&
+        data.awayGoals is number && data.awayGoals >= 0 && data.awayGoals <= 50 &&
+        isOptionalNumber(data, 'htHomeGoals', 0, 50) &&
+        isOptionalNumber(data, 'htAwayGoals', 0, 50) &&
+        isOptionalNumber(data, 'homeCorners', 0, 40) &&
+        isOptionalNumber(data, 'awayCorners', 0, 40) &&
+        isOptionalNumber(data, 'homeCards', 0, 30) &&
+        isOptionalNumber(data, 'awayCards', 0, 30) &&
+        isOptionalBool(data, 'redCard') &&
+        (!( 'firstTeamToScore' in data ) || data.firstTeamToScore in ['HOME', 'AWAY', 'NONE']) &&
+        isOptionalString(data, 'notes', 300) &&
+        data.published is bool &&
+        isValidId(data.enteredBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    // ==========================================
+    // Collection Rules
+    // ==========================================
+
+    // Admin Markers (read own only; never client writable)
+    match /admins/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
+      allow list: if false;
+      allow create, update, delete: if false;
+    }
+
+    // Private User Profile
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isOwner(userId) && isValidId(userId) && isValidUserProfile(incoming(), userId);
+      allow update: if isOwner(userId) && isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'startingBalance', 'currency', 'customLeagues', 'activeRoomId', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // Private Solo Bet Slips
+      match /slips/{slipId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(slipId);
+        allow list: if isOwner(userId) && isValidId(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isOwner(userId) && isValidId(userId) && isValidId(slipId) &&
+          isValidSoloSlip(incoming(), userId, slipId) &&
+          incoming().createdAt == request.time;
+        allow update: if isOwner(userId) && isValidId(userId) && isValidId(slipId) &&
+          isValidSoloSlip(incoming(), userId, slipId) &&
+          incoming().id == existing().id &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().createdAtMs == existing().createdAtMs &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['legs', 'stake', 'odds', 'potentialReturn', 'status', 'folder', 'groundingUrls', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(slipId);
+      }
+
+      // Private Index of Joined Versus Rooms
+      match /roomLinks/{roomId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidRoomCode(roomId);
+        allow list: if isOwner(userId) && isValidId(userId);
+        allow create: if isOwner(userId) && isValidId(userId) && isValidRoomCode(roomId) &&
+          isValidRoomLink(incoming(), roomId) &&
+          incoming().joinedAt == request.time &&
+          existsAfter(/databases/$(database)/documents/rooms/$(roomId)/members/$(userId));
+        allow update: if isOwner(userId) && isValidId(userId) && isValidRoomCode(roomId) &&
+          isValidRoomLink(incoming(), roomId) &&
+          incoming().roomId == existing().roomId &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().joinedAt == existing().joinedAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['roomName']);
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidRoomCode(roomId);
+      }
+    }
+
+    // Online Versus Rooms (get by exact invite code; no global list scraping)
+    match /rooms/{roomId} {
+      allow get: if isVerified() && isValidRoomCode(roomId);
+      allow list: if false;
+      allow create: if isVerified() && isValidRoomCode(roomId) &&
+        isValidVersusRoom(incoming(), roomId) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        existsAfter(/databases/$(database)/documents/rooms/$(roomId)/members/$(request.auth.uid));
+      allow update: if isVerified() && isValidRoomCode(roomId) &&
+        isValidVersusRoom(incoming(), roomId) &&
+        incoming().id == existing().id &&
+        incoming().code == existing().code &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        (isAdmin() || existing().ownerId == request.auth.uid) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'startingBalance', 'updatedAt']);
+      allow delete: if isVerified() && isValidRoomCode(roomId) && (isAdmin() || existing().ownerId == request.auth.uid);
+
+      // Room Members & Separate Versus Starting Balances
+      match /members/{memberUid} {
+        allow get: if isVerified() && isValidRoomCode(roomId) && isValidId(memberUid) &&
+          (isAdmin() || isRoomMember(roomId) || isRoomOwner(roomId) || memberUid == request.auth.uid);
+        allow list: if isVerified() && isValidRoomCode(roomId) &&
+          (isAdmin() || isRoomMember(roomId) || isRoomOwner(roomId));
+        allow create: if isVerified() && isValidRoomCode(roomId) && isValidId(memberUid) &&
+          isValidRoomMember(incoming(), roomId, memberUid) &&
+          incoming().joinedAt == request.time &&
+          (memberUid == request.auth.uid || isRoomOwner(roomId) || isAdmin()) &&
+          existsAfter(/databases/$(database)/documents/rooms/$(roomId)) &&
+          (isAdmin() || getAfter(/databases/$(database)/documents/rooms/$(roomId)).data.ownerId == request.auth.uid ||
+            incoming().startingBalance == getAfter(/databases/$(database)/documents/rooms/$(roomId)).data.startingBalance);
+        allow update: if isVerified() && isValidRoomCode(roomId) && isValidId(memberUid) &&
+          isValidRoomMember(incoming(), roomId, memberUid) &&
+          incoming().uid == existing().uid &&
+          incoming().roomId == existing().roomId &&
+          incoming().joinedAt == existing().joinedAt &&
+          (
+            ((isAdmin() || isRoomOwner(roomId)) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'color', 'startingBalance', 'updatedAt'])) ||
+            (memberUid == request.auth.uid &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'color', 'updatedAt']))
+          );
+        allow delete: if isVerified() && isValidRoomCode(roomId) && isValidId(memberUid) &&
+          (isAdmin() || isRoomOwner(roomId) || memberUid == request.auth.uid);
+      }
+
+      // Shared Online Versus Bets (Duels)
+      match /bets/{betId} {
+        allow get: if isVerified() && isValidRoomCode(roomId) && isValidId(betId) &&
+          (isAdmin() || isRoomMember(roomId) || isRoomOwner(roomId));
+        allow list: if isVerified() && isValidRoomCode(roomId) &&
+          (isAdmin() || isRoomMember(roomId) || isRoomOwner(roomId));
+        allow create: if isVerified() && isValidRoomCode(roomId) && isValidId(betId) &&
+          isValidOnlineVersusBet(incoming(), roomId, betId) &&
+          incoming().createdBy == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().status == 'PENDING' &&
+          incoming().sideA.status == 'PENDING' &&
+          incoming().sideB.status == 'PENDING' &&
+          (isAdmin() || isRoomMember(roomId) || isRoomOwner(roomId));
+        allow update: if isVerified() && isValidRoomCode(roomId) && isValidId(betId) &&
+          isValidOnlineVersusBet(incoming(), roomId, betId) &&
+          incoming().id == existing().id &&
+          incoming().roomId == existing().roomId &&
+          incoming().createdBy == existing().createdBy &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().createdAtMs == existing().createdAtMs &&
+          (
+            // Tier 1: Admin or Room Owner can edit or override even settled duels
+            ((isAdmin() || isRoomOwner(roomId)) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['matchName', 'league', 'date', 'sideA', 'sideB', 'status', 'settledAtMs', 'groundingUrls', 'updatedAt'])) ||
+            // Tier 2: Room members can edit or settle ONLY while duel is PENDING (terminal state locking)
+            (isRoomMember(roomId) && existing().status == 'PENDING' &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['matchName', 'league', 'date', 'sideA', 'sideB', 'status', 'settledAtMs', 'groundingUrls', 'updatedAt']))
+          );
+        allow delete: if isVerified() && isValidRoomCode(roomId) && isValidId(betId) &&
+          (isAdmin() || isRoomOwner(roomId) || (existing().createdBy == request.auth.uid && existing().status == 'PENDING'));
+      }
+    }
+
+    // Official Match Results (Admin Score Entry — Zero AI!)
+    match /matchResults/{matchId} {
+      allow get: if isVerified() && isValidId(matchId) && (existing().published == true || isAdmin());
+      allow list: if isVerified() && (resource.data.published == true || isAdmin());
+      allow create: if isAdmin() && isValidId(matchId) &&
+        isValidMatchResult(incoming(), matchId) &&
+        incoming().enteredBy == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if isAdmin() && isValidId(matchId) &&
+        isValidMatchResult(incoming(), matchId) &&
+        incoming().id == existing().id &&
+        incoming().enteredBy == existing().enteredBy &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['matchName', 'homeTeam', 'awayTeam', 'league', 'date', 'status', 'homeGoals', 'awayGoals', 'htHomeGoals', 'htAwayGoals', 'homeCorners', 'awayCorners', 'homeCards', 'awayCards', 'redCard', 'firstTeamToScore', 'notes', 'published', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(matchId);
+    }
+  }
+}

@@ -1,0 +1,560 @@
+import { BetType, Leg, LegStatus, Slip, SlipStatus, VersusBet, VersusBetStatus, calculateVersusStatus } from '../types';
+
+export interface MatchResult {
+  id: string;
+  matchName: string;
+  homeTeam: string;
+  awayTeam: string;
+  league?: string;
+  date: string; // YYYY-MM-DD
+  status: 'FT' | 'VOID';
+  homeGoals: number;
+  awayGoals: number;
+  htHomeGoals?: number;
+  htAwayGoals?: number;
+  homeCorners?: number;
+  awayCorners?: number;
+  homeCards?: number;
+  awayCards?: number;
+  redCard?: boolean;
+  firstTeamToScore?: 'HOME' | 'AWAY' | 'NONE';
+  notes?: string;
+  published: boolean;
+  enteredBy: string;
+  updatedAtMs?: number;
+}
+
+export interface GradeOutcome {
+  status: LegStatus;
+  score: string;
+  reason: string;
+}
+
+const normalizeTeam = (name: string): string => {
+  return name
+    .toLowerCase()
+    .replace(/\bfc\b|\bafc\b|\bcf\b|\bsc\b|\bunited\b|\bcity\b/g, (match) =>
+      // Keep "united" and "city" so Man City != Man United
+      match === 'united' || match === 'city' ? match : ''
+    )
+    .replace(/[^a-z0-9]/g, '')
+    .trim();
+};
+
+const normalizeSimple = (name: string): string =>
+  name.toLowerCase().replace(/[^a-z0-9]/g, '').trim();
+
+export const parseFixtureName = (matchName: string): { home: string; away: string } => {
+  const parts = matchName.split(/\s+vs\.?\s+|\s+v\s+|\s+-\s+|\s+–\s+/i);
+  return {
+    home: (parts[0] || '').trim(),
+    away: (parts[1] || '').trim(),
+  };
+};
+
+export const buildMatchResultId = (matchName: string, date: string): string => {
+  const safeName = matchName
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 60);
+  const safeDate = (date || '').replace(/[^0-9-]/g, '').slice(0, 12);
+  return `${safeDate}_${safeName || 'match'}`.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120);
+};
+
+export const doesFixtureMatchResult = (
+  fixtureName: string,
+  fixtureDate: string,
+  result: MatchResult
+): boolean => {
+  if (!fixtureName || !result.matchName) return false;
+
+  // Date check: allow exact match or within +/- 1 day for timezone differences
+  if (fixtureDate && result.date) {
+    const t1 = Date.parse(fixtureDate);
+    const t2 = Date.parse(result.date);
+    if (!isNaN(t1) && !isNaN(t2) && Math.abs(t1 - t2) > 86400 * 1000 * 2) {
+      return false;
+    }
+  }
+
+  // Exact normalized string match
+  if (normalizeSimple(fixtureName) === normalizeSimple(result.matchName)) {
+    return true;
+  }
+
+  // Compare home vs away pair
+  const parsed = parseFixtureName(fixtureName);
+  const resHome = result.homeTeam || parseFixtureName(result.matchName).home;
+  const resAway = result.awayTeam || parseFixtureName(result.matchName).away;
+
+  if (!parsed.home || !parsed.away || !resHome || !resAway) {
+    return false;
+  }
+
+  const pH = normalizeTeam(parsed.home);
+  const pA = normalizeTeam(parsed.away);
+  const rH = normalizeTeam(resHome);
+  const rA = normalizeTeam(resAway);
+
+  const sameHome = pH === rH || (pH.length >= 4 && rH.includes(pH)) || (rH.length >= 4 && pH.includes(rH));
+  const sameAway = pA === rA || (pA.length >= 4 && rA.includes(pA)) || (rA.length >= 4 && pA.includes(rA));
+
+  return sameHome && sameAway;
+};
+
+const extractNumber = (text: string): number | null => {
+  const m = text.match(/[-+]?\d+(?:\.\d+)?/);
+  return m ? parseFloat(m[0]) : null;
+};
+
+const isHomeSelection = (sel: string, homeTeam: string): boolean => {
+  const s = sel.trim().toLowerCase();
+  const h = normalizeSimple(homeTeam);
+  return s === 'home' || s === '1' || s.startsWith('home ') || s.startsWith('home-') || s.startsWith('home(') || (h.length >= 3 && normalizeSimple(sel).startsWith(h));
+};
+
+const isAwaySelection = (sel: string, awayTeam: string): boolean => {
+  const s = sel.trim().toLowerCase();
+  const a = normalizeSimple(awayTeam);
+  return s === 'away' || s === '2' || s.startsWith('away ') || s.startsWith('away-') || s.startsWith('away(') || (a.length >= 3 && normalizeSimple(sel).startsWith(a));
+};
+
+const isDrawSelection = (sel: string): boolean => {
+  const s = sel.trim().toLowerCase();
+  return s === 'draw' || s === 'x' || s.startsWith('draw ') || s.startsWith('draw(');
+};
+
+export const formatScoreLabel = (result: MatchResult): string => {
+  if (result.status === 'VOID') return 'VOID';
+  const base = `${result.homeGoals}-${result.awayGoals} FT`;
+  if (typeof result.htHomeGoals === 'number' && typeof result.htAwayGoals === 'number') {
+    return `${base} (HT ${result.htHomeGoals}-${result.htAwayGoals})`;
+  }
+  return base;
+};
+
+/**
+ * Pure deterministic, zero-AI grading engine.
+ * Returns null if the market needs stats that weren't entered on the MatchResult
+ * (so the leg safely stays PENDING for admin/manual settlement).
+ */
+export const gradeMarketSelection = (
+  market: BetType,
+  selection: string,
+  result: MatchResult
+): GradeOutcome | null => {
+  const score = formatScoreLabel(result);
+
+  if (result.status === 'VOID') {
+    return {
+      status: LegStatus.VOID,
+      score: 'VOID',
+      reason: result.notes || 'Match marked void/postponed by admin.',
+    };
+  }
+
+  const h = result.homeGoals;
+  const a = result.awayGoals;
+  const totalGoals = h + a;
+  const sel = selection.trim();
+  const selLower = sel.toLowerCase();
+  const homeName = result.homeTeam;
+  const awayName = result.awayTeam;
+
+  const hasHT = typeof result.htHomeGoals === 'number' && typeof result.htAwayGoals === 'number';
+  const htH = result.htHomeGoals ?? 0;
+  const htA = result.htAwayGoals ?? 0;
+  const shH = h - htH;
+  const shA = a - htA;
+
+  const hasCorners = typeof result.homeCorners === 'number' && typeof result.awayCorners === 'number';
+  const hc = result.homeCorners ?? 0;
+  const ac = result.awayCorners ?? 0;
+  const totalCorners = hc + ac;
+
+  const hasCards = typeof result.homeCards === 'number' && typeof result.awayCards === 'number';
+  const hCards = result.homeCards ?? 0;
+  const aCards = result.awayCards ?? 0;
+  const totalCards = hCards + aCards;
+
+  const outcome = (won: boolean, reason: string): GradeOutcome => ({
+    status: won ? LegStatus.WON : LegStatus.LOST,
+    score,
+    reason,
+  });
+
+  switch (market) {
+    case BetType.MATCH_WINNER: {
+      if (isHomeSelection(sel, homeName)) return outcome(h > a, `Final score ${h}-${a}.`);
+      if (isAwaySelection(sel, awayName)) return outcome(a > h, `Final score ${h}-${a}.`);
+      if (isDrawSelection(sel)) return outcome(h === a, `Final score ${h}-${a}.`);
+      return null;
+    }
+
+    case BetType.DOUBLE_CHANCE: {
+      if (selLower.includes('1x') || (selLower.includes('home') && selLower.includes('draw'))) {
+        return outcome(h >= a, `Final score ${h}-${a}.`);
+      }
+      if (selLower.includes('x2') || (selLower.includes('draw') && selLower.includes('away'))) {
+        return outcome(a >= h, `Final score ${h}-${a}.`);
+      }
+      if (selLower.includes('12') || (selLower.includes('home') && selLower.includes('away'))) {
+        return outcome(h !== a, `Final score ${h}-${a}.`);
+      }
+      return null;
+    }
+
+    case BetType.DRAW_NO_BET: {
+      if (h === a) return { status: LegStatus.VOID, score, reason: `Draw (${h}-${a}) — Draw No Bet refunded.` };
+      if (isHomeSelection(sel, homeName)) return outcome(h > a, `Final score ${h}-${a}.`);
+      if (isAwaySelection(sel, awayName)) return outcome(a > h, `Final score ${h}-${a}.`);
+      return null;
+    }
+
+    case BetType.BTTS: {
+      const bothScored = h > 0 && a > 0;
+      if (selLower === 'yes' || selLower.startsWith('yes')) return outcome(bothScored, `Final score ${h}-${a}.`);
+      if (selLower === 'no' || selLower.startsWith('no')) return outcome(!bothScored, `Final score ${h}-${a}.`);
+      return null;
+    }
+
+    case BetType.OVER_UNDER: {
+      const line = extractNumber(sel);
+      if (line === null) return null;
+      if (selLower.includes('over')) {
+        if (totalGoals === line) return { status: LegStatus.VOID, score, reason: `Exact ${totalGoals} goals on line ${line} (push).` };
+        return outcome(totalGoals > line, `${totalGoals} total goals (${h}-${a}).`);
+      }
+      if (selLower.includes('under')) {
+        if (totalGoals === line) return { status: LegStatus.VOID, score, reason: `Exact ${totalGoals} goals on line ${line} (push).` };
+        return outcome(totalGoals < line, `${totalGoals} total goals (${h}-${a}).`);
+      }
+      return null;
+    }
+
+    case BetType.TEAM_TOTAL: {
+      const line = extractNumber(sel);
+      if (line === null) return null;
+      const isHome = isHomeSelection(sel, homeName);
+      const isAway = isAwaySelection(sel, awayName);
+      if (!isHome && !isAway) return null;
+      const goals = isHome ? h : a;
+      if (selLower.includes('over')) {
+        if (goals === line) return { status: LegStatus.VOID, score, reason: `${goals} goals on line ${line} (push).` };
+        return outcome(goals > line, `${isHome ? homeName : awayName} scored ${goals}.`);
+      }
+      if (selLower.includes('under')) {
+        if (goals === line) return { status: LegStatus.VOID, score, reason: `${goals} goals on line ${line} (push).` };
+        return outcome(goals < line, `${isHome ? homeName : awayName} scored ${goals}.`);
+      }
+      return null;
+    }
+
+    case BetType.HANDICAP: {
+      const line = extractNumber(sel);
+      if (line === null) return null;
+      if (isHomeSelection(sel, homeName)) {
+        const adj = h + line - a;
+        if (adj === 0) return { status: LegStatus.VOID, score, reason: `Adjusted score level (${h}${line >= 0 ? `+${line}` : line} vs ${a}).` };
+        return outcome(adj > 0, `Final ${h}-${a} with handicap ${line >= 0 ? `+${line}` : line}.`);
+      }
+      if (isAwaySelection(sel, awayName)) {
+        const adj = a + line - h;
+        if (adj === 0) return { status: LegStatus.VOID, score, reason: `Adjusted score level (${a}${line >= 0 ? `+${line}` : line} vs ${h}).` };
+        return outcome(adj > 0, `Final ${h}-${a} with handicap ${line >= 0 ? `+${line}` : line}.`);
+      }
+      return null;
+    }
+
+    case BetType.ODD_EVEN: {
+      const isOdd = totalGoals % 2 === 1;
+      if (selLower.includes('odd')) return outcome(isOdd, `${totalGoals} total goals.`);
+      if (selLower.includes('even')) return outcome(!isOdd, `${totalGoals} total goals.`);
+      return null;
+    }
+
+    case BetType.EXACT_GOALS: {
+      if (selLower.includes('6+')) return outcome(totalGoals >= 6, `${totalGoals} total goals.`);
+      const n = extractNumber(sel);
+      if (n === null) return null;
+      return outcome(totalGoals === n, `${totalGoals} total goals.`);
+    }
+
+    case BetType.GOAL_RANGE: {
+      const plusMatch = selLower.match(/(\d+)\+/);
+      if (plusMatch) {
+        return outcome(totalGoals >= parseInt(plusMatch[1], 10), `${totalGoals} total goals.`);
+      }
+      const rangeMatch = selLower.match(/(\d+)\s*-\s*(\d+)/);
+      if (rangeMatch) {
+        const min = parseInt(rangeMatch[1], 10);
+        const max = parseInt(rangeMatch[2], 10);
+        return outcome(totalGoals >= min && totalGoals <= max, `${totalGoals} total goals.`);
+      }
+      return null;
+    }
+
+    case BetType.WINNING_MARGIN: {
+      if (isDrawSelection(sel)) return outcome(h === a, `Final score ${h}-${a}.`);
+      const margin = h - a;
+      if (isHomeSelection(sel, homeName)) {
+        if (selLower.includes('3+')) return outcome(margin >= 3, `Final score ${h}-${a}.`);
+        const n = extractNumber(sel);
+        if (n !== null) return outcome(margin === n, `Final score ${h}-${a}.`);
+      }
+      if (isAwaySelection(sel, awayName)) {
+        const awayMargin = a - h;
+        if (selLower.includes('3+')) return outcome(awayMargin >= 3, `Final score ${h}-${a}.`);
+        const n = extractNumber(sel);
+        if (n !== null) return outcome(awayMargin === n, `Final score ${h}-${a}.`);
+      }
+      return null;
+    }
+
+    case BetType.MATCH_RESULT_AND_BTTS: {
+      const bothScored = h > 0 && a > 0;
+      const wantsYes = selLower.includes('yes');
+      const wantsNo = selLower.includes('no');
+      if (!wantsYes && !wantsNo) return null;
+      const bttsOk = wantsYes ? bothScored : !bothScored;
+      let resultOk = false;
+      if (isHomeSelection(sel, homeName)) resultOk = h > a;
+      else if (isAwaySelection(sel, awayName)) resultOk = a > h;
+      else if (isDrawSelection(sel)) resultOk = h === a;
+      else return null;
+      return outcome(resultOk && bttsOk, `Final score ${h}-${a}.`);
+    }
+
+    case BetType.FIRST_TEAM_TO_SCORE: {
+      if (totalGoals === 0) {
+        const won = selLower.includes('no goal') || selLower.includes('none');
+        return outcome(won, `Final score 0-0 (no goal).`);
+      }
+      if (!result.firstTeamToScore) return null;
+      if (selLower.includes('no goal') || selLower.includes('none')) {
+        return outcome(result.firstTeamToScore === 'NONE', `First goal: ${result.firstTeamToScore}.`);
+      }
+      if (isHomeSelection(sel, homeName)) return outcome(result.firstTeamToScore === 'HOME', `First goal: ${result.firstTeamToScore}.`);
+      if (isAwaySelection(sel, awayName)) return outcome(result.firstTeamToScore === 'AWAY', `First goal: ${result.firstTeamToScore}.`);
+      return null;
+    }
+
+    case BetType.HALF_TIME_WINNER: {
+      if (!hasHT) return null;
+      if (isHomeSelection(sel, homeName)) return outcome(htH > htA, `Half-time score ${htH}-${htA}.`);
+      if (isAwaySelection(sel, awayName)) return outcome(htA > htH, `Half-time score ${htH}-${htA}.`);
+      if (isDrawSelection(sel)) return outcome(htH === htA, `Half-time score ${htH}-${htA}.`);
+      return null;
+    }
+
+    case BetType.HALF_TIME_DOUBLE_CHANCE: {
+      if (!hasHT) return null;
+      if (selLower.includes('1x')) return outcome(htH >= htA, `HT ${htH}-${htA}.`);
+      if (selLower.includes('x2')) return outcome(htA >= htH, `HT ${htH}-${htA}.`);
+      if (selLower.includes('12')) return outcome(htH !== htA, `HT ${htH}-${htA}.`);
+      return null;
+    }
+
+    case BetType.HALF_TIME_BTTS: {
+      if (!hasHT) return null;
+      const htBoth = htH > 0 && htA > 0;
+      return outcome(selLower.includes('yes') ? htBoth : !htBoth, `HT ${htH}-${htA}.`);
+    }
+
+    case BetType.HALVES_BTTS: {
+      if (!hasHT) return null;
+      const parts = selLower.split('/');
+      if (parts.length !== 2) return null;
+      const want1 = parts[0].trim() === 'yes';
+      const want2 = parts[1].trim() === 'yes';
+      const hit1 = htH > 0 && htA > 0;
+      const hit2 = shH > 0 && shA > 0;
+      return outcome(hit1 === want1 && hit2 === want2, `HT ${htH}-${htA}, 2H ${shH}-${shA}.`);
+    }
+
+    case BetType.WIN_EITHER_HALF: {
+      if (!hasHT) return null;
+      const isHome = isHomeSelection(sel, homeName);
+      const isAway = isAwaySelection(sel, awayName);
+      if (!isHome && !isAway) return null;
+      const won1 = isHome ? htH > htA : htA > htH;
+      const won2 = isHome ? shH > shA : shA > shH;
+      if (selLower.includes('yes/yes')) return outcome(won1 && won2, `HT ${htH}-${htA}, 2H ${shH}-${shA}.`);
+      if (selLower.includes('yes/no')) return outcome(won1 && !won2, `HT ${htH}-${htA}, 2H ${shH}-${shA}.`);
+      if (selLower.includes('no/yes')) return outcome(!won1 && won2, `HT ${htH}-${htA}, 2H ${shH}-${shA}.`);
+      if (selLower.includes('no/no')) return outcome(!won1 && !won2, `HT ${htH}-${htA}, 2H ${shH}-${shA}.`);
+      return outcome(won1 || won2, `HT ${htH}-${htA}, 2H ${shH}-${shA}.`);
+    }
+
+    case BetType.TOTAL_CORNERS: {
+      if (!hasCorners) return null;
+      const line = extractNumber(sel);
+      if (line === null) return null;
+      if (selLower.includes('over')) {
+        if (totalCorners === line) return { status: LegStatus.VOID, score, reason: `${totalCorners} corners on line ${line} (push).` };
+        return outcome(totalCorners > line, `Corners: ${hc}-${ac} (${totalCorners} total).`);
+      }
+      if (selLower.includes('under')) {
+        if (totalCorners === line) return { status: LegStatus.VOID, score, reason: `${totalCorners} corners on line ${line} (push).` };
+        return outcome(totalCorners < line, `Corners: ${hc}-${ac} (${totalCorners} total).`);
+      }
+      return null;
+    }
+
+    case BetType.CORNER_1X2: {
+      if (!hasCorners) return null;
+      if (isHomeSelection(sel, homeName)) return outcome(hc > ac, `Corners: ${hc}-${ac}.`);
+      if (isAwaySelection(sel, awayName)) return outcome(ac > hc, `Corners: ${hc}-${ac}.`);
+      if (isDrawSelection(sel)) return outcome(hc === ac, `Corners: ${hc}-${ac}.`);
+      return null;
+    }
+
+    case BetType.CORNER_HANDICAP: {
+      if (!hasCorners) return null;
+      const line = extractNumber(sel);
+      if (line === null) return null;
+      if (isHomeSelection(sel, homeName)) {
+        const adj = hc + line - ac;
+        if (adj === 0) return { status: LegStatus.VOID, score, reason: `Corners level after handicap.` };
+        return outcome(adj > 0, `Corners: ${hc}-${ac} (handicap ${line}).`);
+      }
+      if (isAwaySelection(sel, awayName)) {
+        const adj = ac + line - hc;
+        if (adj === 0) return { status: LegStatus.VOID, score, reason: `Corners level after handicap.` };
+        return outcome(adj > 0, `Corners: ${hc}-${ac} (handicap ${line}).`);
+      }
+      return null;
+    }
+
+    case BetType.BOOKINGS: {
+      if (!hasCards) return null;
+      const line = extractNumber(sel);
+      if (line === null) return null;
+      if (selLower.includes('over')) {
+        if (totalCards === line) return { status: LegStatus.VOID, score, reason: `${totalCards} cards on line ${line} (push).` };
+        return outcome(totalCards > line, `Cards: ${hCards}-${aCards} (${totalCards} total).`);
+      }
+      if (selLower.includes('under')) {
+        if (totalCards === line) return { status: LegStatus.VOID, score, reason: `${totalCards} cards on line ${line} (push).` };
+        return outcome(totalCards < line, `Cards: ${hCards}-${aCards} (${totalCards} total).`);
+      }
+      return null;
+    }
+
+    case BetType.BOOKINGS_1X2: {
+      if (!hasCards) return null;
+      if (isHomeSelection(sel, homeName)) return outcome(hCards > aCards, `Cards: ${hCards}-${aCards}.`);
+      if (isAwaySelection(sel, awayName)) return outcome(aCards > hCards, `Cards: ${hCards}-${aCards}.`);
+      if (isDrawSelection(sel)) return outcome(hCards === aCards, `Cards: ${hCards}-${aCards}.`);
+      return null;
+    }
+
+    case BetType.SENDING_OFF: {
+      if (typeof result.redCard !== 'boolean') return null;
+      if (selLower.startsWith('yes')) return outcome(result.redCard, result.redCard ? 'Red card shown.' : 'No red card.');
+      if (selLower.startsWith('no')) return outcome(!result.redCard, result.redCard ? 'Red card shown.' : 'No red card.');
+      return null;
+    }
+
+    default:
+      // Markets like 10_MIN_1X2, 1UP/2UP/3UP, OUTRIGHT need manual settlement
+      return null;
+  }
+};
+
+export const calculateSlipStatusFromLegs = (legs: Leg[]): SlipStatus => {
+  if (legs.some((l) => l.status === LegStatus.LOST)) return SlipStatus.LOST;
+  if (legs.some((l) => l.status === LegStatus.PENDING)) return SlipStatus.PENDING;
+  if (legs.every((l) => l.status === LegStatus.VOID)) return SlipStatus.VOID;
+  return SlipStatus.WON;
+};
+
+export const applyMatchResultsToSlips = (
+  slips: Slip[],
+  results: MatchResult[]
+): { updatedSlips: Slip[]; changedIds: string[]; gradedLegCount: number } => {
+  const changedIds: string[] = [];
+  let gradedLegCount = 0;
+
+  const updatedSlips = slips.map((slip) => {
+    if (slip.status !== SlipStatus.PENDING) return slip;
+
+    let slipChanged = false;
+    const newLegs = slip.legs.map((leg) => {
+      if (leg.status !== LegStatus.PENDING) return leg;
+      const matched = results.find((r) => r.published && doesFixtureMatchResult(leg.matchName, leg.date, r));
+      if (!matched) return leg;
+
+      const graded = gradeMarketSelection(leg.type, leg.selection, matched);
+      if (!graded) return leg;
+
+      slipChanged = true;
+      gradedLegCount += 1;
+      return {
+        ...leg,
+        status: graded.status,
+        resultScore: graded.score,
+        notes: `${graded.reason} (Admin result)`,
+      };
+    });
+
+    if (!slipChanged) return slip;
+    changedIds.push(slip.id);
+    return {
+      ...slip,
+      legs: newLegs,
+      status: calculateSlipStatusFromLegs(newLegs),
+    };
+  });
+
+  return { updatedSlips, changedIds, gradedLegCount };
+};
+
+export const applyMatchResultsToVersusBets = (
+  bets: VersusBet[],
+  results: MatchResult[]
+): { updatedBets: VersusBet[]; changedIds: string[]; gradedSideCount: number } => {
+  const changedIds: string[] = [];
+  let gradedSideCount = 0;
+
+  const updatedBets = bets.map((bet) => {
+    if (bet.status !== VersusBetStatus.PENDING) return bet;
+    const matched = results.find((r) => r.published && doesFixtureMatchResult(bet.matchName, bet.date, r));
+    if (!matched) return bet;
+
+    let sideA = bet.sideA;
+    let sideB = bet.sideB;
+    let changed = false;
+
+    if (sideA.status === LegStatus.PENDING) {
+      const gA = gradeMarketSelection(sideA.market, sideA.selection, matched);
+      if (gA) {
+        sideA = { ...sideA, status: gA.status, resultScore: gA.score, notes: `${gA.reason} (Admin result)` };
+        changed = true;
+        gradedSideCount += 1;
+      }
+    }
+    if (sideB.status === LegStatus.PENDING) {
+      const gB = gradeMarketSelection(sideB.market, sideB.selection, matched);
+      if (gB) {
+        sideB = { ...sideB, status: gB.status, resultScore: gB.score, notes: `${gB.reason} (Admin result)` };
+        changed = true;
+        gradedSideCount += 1;
+      }
+    }
+
+    if (!changed) return bet;
+    const nextStatus = calculateVersusStatus(sideA.status, sideB.status);
+    changedIds.push(bet.id);
+    return {
+      ...bet,
+      sideA,
+      sideB,
+      status: nextStatus,
+      settledAt: nextStatus !== VersusBetStatus.PENDING ? Date.now() : undefined,
+    };
+  });
+
+  return { updatedBets, changedIds, gradedSideCount };
+};
