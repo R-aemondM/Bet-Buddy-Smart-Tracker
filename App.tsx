@@ -1,6 +1,6 @@
 
 import React, { useState, useEffect } from 'react';
-import { LayoutDashboard, PlusCircle, History, Wallet, TrendingUp, Trophy, Settings as SettingsIcon, Sun, Moon, Trash2, X, BarChart3, FolderOpen, Edit2, Check, Plus, Coins, ArrowUpCircle, Save, AlertTriangle, RefreshCw, Swords, User, LogIn, LogOut, ClipboardCheck, CheckCircle2 } from 'lucide-react';
+import { LayoutDashboard, PlusCircle, History, Wallet, TrendingUp, Trophy, Settings as SettingsIcon, Sun, Moon, Trash2, X, BarChart3, FolderOpen, Edit2, Check, Plus, Coins, ArrowUpCircle, Save, AlertTriangle, RefreshCw, Swords, User, LogIn, LogOut, ClipboardCheck, CheckCircle2, CloudDownload } from 'lucide-react';
 import { collection, limit, onSnapshot, query, where } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from './firebase';
 import { useFirebaseAuth } from './components/FirebaseProvider';
@@ -11,6 +11,11 @@ import {
   applyMatchResultsToSlips,
   applyMatchResultsToVersusBets,
 } from './services/matchGrader';
+import {
+  computeScoreFetchRange,
+  fetchOfficialScoresFromApi,
+  matchApiResultsToFixtures,
+} from './services/scoresApiService';
 import {
   RoomLink,
   VersusRoomMeta,
@@ -1156,6 +1161,74 @@ const App: React.FC = () => {
     }
   };
 
+  const handleAutoFetchScores = async () => {
+    if (isSyncingResults) return;
+    setIsSyncingResults(true);
+    try {
+      const pendingFixtures: Array<{ matchName: string; date: string }> = [];
+      slips
+        .filter(s => s.status === SlipStatus.PENDING)
+        .forEach(s =>
+          s.legs
+            .filter(l => l.status === LegStatus.PENDING)
+            .forEach(l => pendingFixtures.push({ matchName: l.matchName, date: l.date }))
+        );
+      effectiveVersusBets
+        .filter(b => b.status === VersusBetStatus.PENDING)
+        .forEach(b => pendingFixtures.push({ matchName: b.matchName, date: b.date }));
+
+      if (pendingFixtures.length === 0) {
+        showToast('No pending fixtures to check right now.');
+        return;
+      }
+
+      const range = computeScoreFetchRange(pendingFixtures.map(f => f.date));
+      const apiRes = await fetchOfficialScoresFromApi(range);
+      const matched = matchApiResultsToFixtures(apiRes.matches, pendingFixtures);
+
+      if (matched.length === 0) {
+        showToast(
+          `Checked ${apiRes.count} finished game${apiRes.count === 1 ? '' : 's'} (${range.dateFrom} to ${range.dateTo}) — no pending matches finished yet. Use Scores as backup for smaller leagues.`
+        );
+        return;
+      }
+
+      const readyResults: MatchResult[] = matched.map(m => ({
+        ...m,
+        published: true,
+        enteredBy: user?.uid || 'football-data.org',
+        updatedAtMs: Date.now(),
+      }));
+
+      // If signed in as admin, publish newly fetched scores to Firebase for everyone
+      if (isAdmin && user) {
+        for (const m of matched) {
+          const existsAlready = matchResults.some(r => r.id === m.id);
+          await publishMatchResult({ ...m, published: true }, user.uid, existsAlready).catch(() => {});
+        }
+        setMatchResults(prev => {
+          const ids = new Set(readyResults.map(r => r.id));
+          return [...readyResults, ...prev.filter(r => !ids.has(r.id))];
+        });
+      }
+
+      const counts = await applyResultsList([...readyResults, ...matchResults]);
+      if (counts.soloGraded === 0 && counts.versusGraded === 0) {
+        showToast(
+          `Matched ${matched.length} official score${matched.length === 1 ? '' : 's'} — any corners/cards/special picks can be entered in Scores.`
+        );
+      } else {
+        showToast(
+          `Auto-graded ${counts.soloGraded} solo leg${counts.soloGraded === 1 ? '' : 's'} & ${counts.versusGraded} versus pick${counts.versusGraded === 1 ? '' : 's'} from football-data.org${isAdmin ? ' (published for everyone)' : ''}!`
+        );
+      }
+    } catch (err: any) {
+      showToast(err?.message || 'Auto-Fetch failed. Try Admin Score Entry as backup.');
+    } finally {
+      setIsSyncingResults(false);
+    }
+  };
+
   const handleAdminPublishResult = async (
     result: Omit<MatchResult, 'enteredBy' | 'updatedAtMs'>,
     existsAlready: boolean
@@ -1205,12 +1278,12 @@ const App: React.FC = () => {
   return (
     <div className="min-h-screen bg-background pb-20 md:pb-0 transition-colors duration-300">
       <header className="bg-surface border-b border-borderBase sticky top-0 z-50 transition-colors">
-        <div className="max-w-5xl mx-auto px-4 h-16 flex items-center justify-between">
-          <div className="flex items-center gap-2">
+        <div className="max-w-6xl mx-auto px-3 sm:px-4 h-16 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 shrink-0">
              <div className={`${appMode === 'versus' ? 'bg-gradient-to-br from-red-600 to-orange-500 shadow-sm shadow-red-600/30' : 'bg-primary'} p-1.5 rounded-lg transition-colors`}>
                {appMode === 'versus' ? <Swords className="text-white" size={20} /> : <TrendingUp className="text-white" size={20} />}
              </div>
-             <h1 className="text-xl font-bold text-textMain tracking-tight">SmartBet<span className={appMode === 'versus' ? 'text-red-500' : 'text-primary'}>Tracker</span></h1>
+             <h1 className="text-lg lg:text-xl font-bold text-textMain tracking-tight whitespace-nowrap">SmartBet<span className={appMode === 'versus' ? 'text-red-500' : 'text-primary'}>Tracker</span></h1>
           </div>
           <div className="hidden md:flex items-center gap-1 bg-inputBg p-1 rounded-lg border border-borderBase">
              <NavButton active={activeTab === 'dashboard'} onClick={() => setActiveTab('dashboard')} icon={LayoutDashboard} label="Overview" />
@@ -1229,9 +1302,9 @@ const App: React.FC = () => {
              <NavButton active={activeTab === 'stats'} onClick={() => setActiveTab('stats')} icon={BarChart3} label="Analytics" />
              <NavButton active={activeTab === 'settled'} onClick={() => setActiveTab('settled')} icon={History} label="History" />
           </div>
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-2 lg:gap-3 shrink-0">
             {appMode === 'solo' ? (
-              <div className="hidden sm:flex items-center gap-2 bg-inputBg border border-borderBase px-3 py-1.5 rounded-lg">
+              <div className="hidden xl:flex items-center gap-2 bg-inputBg border border-borderBase px-2.5 py-1.5 rounded-lg">
                 <div className="bg-success/20 text-success p-1 rounded"><Coins size={14} /></div>
                 <div className="flex flex-col leading-none">
                   <span className="text-[10px] text-textMuted font-bold uppercase">Balance</span>
@@ -1239,7 +1312,7 @@ const App: React.FC = () => {
                 </div>
               </div>
             ) : (
-              <div className="hidden sm:flex items-center gap-2 bg-red-500/5 border border-red-500/25 px-3 py-1.5 rounded-lg">
+              <div className="hidden xl:flex items-center gap-2 bg-red-500/5 border border-red-500/25 px-2.5 py-1.5 rounded-lg">
                 <div className="bg-red-500/20 text-red-500 p-1 rounded"><Swords size={14} /></div>
                 <div className="flex flex-col leading-none">
                   <span className="text-[10px] text-red-500/80 font-bold uppercase">Versus Balances</span>
@@ -1302,7 +1375,7 @@ const App: React.FC = () => {
                   }
                   setActiveTab('create');
                 }}
-                className={`${appMode === 'versus' ? 'bg-gradient-to-r from-red-600 to-orange-500 hover:from-red-500 hover:to-orange-400 shadow-red-600/30' : 'bg-primary hover:bg-blue-600 shadow-blue-500/20'} text-white px-4 py-2 rounded-lg text-sm font-bold flex items-center gap-2 transition-all shadow-lg whitespace-nowrap`}
+                className={`${appMode === 'versus' ? 'bg-gradient-to-r from-red-600 to-orange-500 hover:from-red-500 hover:to-orange-400 shadow-red-600/30' : 'bg-primary hover:bg-blue-600 shadow-blue-500/20'} text-white px-3 py-2 rounded-lg text-sm font-bold flex items-center gap-1.5 transition-all shadow-lg whitespace-nowrap shrink-0`}
               >
                 <PlusCircle size={18} />
                 <span className="hidden sm:inline">{appMode === 'solo' ? 'New Bet' : 'New Duel'}</span>
@@ -1643,13 +1716,25 @@ const App: React.FC = () => {
               <div className="space-y-4 animate-fade-in">
                 <div className="flex flex-wrap justify-between items-center gap-2 mb-6">
                   <h2 className="text-xl font-bold text-textMain">Active Slips</h2>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {slips.some(s => s.status === SlipStatus.PENDING) && (
+                      <button
+                        type="button"
+                        onClick={handleAutoFetchScores}
+                        disabled={isSyncingResults}
+                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-primary text-white hover:bg-blue-600 disabled:opacity-50 transition-all shadow-sm"
+                        title="Automatically fetch finished FT/HT scores from football-data.org (zero AI)"
+                      >
+                        <CloudDownload size={13} className={isSyncingResults ? "animate-pulse" : ""} />
+                        {isSyncingResults ? "Fetching..." : "Auto-Fetch Scores"}
+                      </button>
+                    )}
                     {user && slips.some(s => s.status === SlipStatus.PENDING) && (
                       <button
                         type="button"
                         onClick={handleSyncOfficialResults}
                         disabled={isSyncingResults}
-                        className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-bold bg-success/10 border border-success/25 text-success hover:bg-success/20 disabled:opacity-50 transition-all shadow-sm"
+                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-success/10 border border-success/25 text-success hover:bg-success/20 disabled:opacity-50 transition-all shadow-sm"
                         title="Apply published official match scores (zero AI)"
                       >
                         <ClipboardCheck size={12} className={isSyncingResults ? "animate-spin" : ""} />
@@ -1661,11 +1746,11 @@ const App: React.FC = () => {
                         type="button"
                         onClick={triggerAutoCheck}
                         disabled={isAutochecking}
-                        className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-bold bg-primary/10 border border-primary/20 text-primary hover:bg-primary/20 disabled:opacity-50 transition-all shadow-sm"
-                        title="Manually trigger AI check for all pending bet slips"
+                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-inputBg border border-borderBase text-textMuted hover:text-textMain disabled:opacity-50 transition-all"
+                        title="Optional AI backup check for pending slips"
                       >
                         <RefreshCw size={12} className={isAutochecking ? "animate-spin" : ""} />
-                        {isAutochecking ? "Checking..." : "AI Check All"}
+                        {isAutochecking ? "Checking..." : "AI Check"}
                       </button>
                     )}
                   </div>
@@ -1742,13 +1827,25 @@ const App: React.FC = () => {
               <div className="space-y-4 animate-fade-in">
                 <div className="flex flex-wrap justify-between items-center gap-2 mb-6">
                   <h2 className="text-xl font-bold text-textMain">Active Duels</h2>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {effectiveVersusBets.some(b => b.status === VersusBetStatus.PENDING) && (
+                      <button
+                        type="button"
+                        onClick={handleAutoFetchScores}
+                        disabled={isSyncingResults}
+                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-gradient-to-r from-red-600 to-orange-500 text-white hover:from-red-500 hover:to-orange-400 disabled:opacity-50 transition-all shadow-sm"
+                        title="Automatically fetch finished FT/HT scores from football-data.org (zero AI)"
+                      >
+                        <CloudDownload size={13} className={isSyncingResults ? "animate-pulse" : ""} />
+                        {isSyncingResults ? "Fetching..." : "Auto-Fetch Scores"}
+                      </button>
+                    )}
                     {user && effectiveVersusBets.some(b => b.status === VersusBetStatus.PENDING) && (
                       <button
                         type="button"
                         onClick={handleSyncOfficialResults}
                         disabled={isSyncingResults}
-                        className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-bold bg-success/10 border border-success/25 text-success hover:bg-success/20 disabled:opacity-50 transition-all shadow-sm"
+                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-success/10 border border-success/25 text-success hover:bg-success/20 disabled:opacity-50 transition-all shadow-sm"
                         title="Apply published official match scores (zero AI)"
                       >
                         <ClipboardCheck size={12} className={isSyncingResults ? "animate-spin" : ""} />
@@ -1760,11 +1857,11 @@ const App: React.FC = () => {
                         type="button"
                         onClick={triggerVersusAutoCheck}
                         disabled={isAutochecking}
-                        className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-bold bg-red-500/10 border border-red-500/25 text-red-600 dark:text-red-400 hover:bg-red-500/20 disabled:opacity-50 transition-all shadow-sm"
-                        title="Manually trigger AI check for all pending versus duels"
+                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-inputBg border border-borderBase text-textMuted hover:text-textMain disabled:opacity-50 transition-all"
+                        title="Optional AI backup check for pending versus duels"
                       >
                         <RefreshCw size={12} className={isAutochecking ? "animate-spin" : ""} />
-                        {isAutochecking ? "Checking..." : "AI Check All"}
+                        {isAutochecking ? "Checking..." : "AI Check"}
                       </button>
                     )}
                   </div>
@@ -1852,7 +1949,7 @@ const FolderRow = ({ name, onRename, onDelete }: any) => {
   return <div className="flex justify-between items-center bg-inputBg p-2 rounded border border-borderBase hover:border-textMuted transition-colors group"><span className="text-sm text-textMain">{name}</span><div className="flex gap-2 opacity-60 group-hover:opacity-100 transition-opacity"><button onClick={() => setIsEditing(true)} className="text-textMuted hover:text-primary p-1"><Edit2 size={14}/></button><button onClick={() => onDelete(name)} className="text-textMuted hover:text-danger p-1"><Trash2 size={14}/></button></div></div>;
 };
 
-const NavButton = ({ active, onClick, icon: Icon, label, badge, isVersus }: any) => <button onClick={onClick} className={`px-4 py-2 rounded-md text-sm font-medium flex items-center gap-2 transition-all ${active ? 'bg-inputBg text-textMain shadow-sm border border-borderBase' : 'text-textMuted hover:text-textMain hover:bg-inputBg'}`}><Icon size={16} /> {label}{badge > 0 && <span className={`${isVersus ? 'bg-red-600' : 'bg-primary'} text-white text-[10px] px-1.5 py-0.5 rounded-full`}>{badge}</span>}</button>;
+const NavButton = ({ active, onClick, icon: Icon, label, badge, isVersus }: any) => <button onClick={onClick} className={`px-2.5 lg:px-3.5 py-2 rounded-md text-xs lg:text-sm font-medium flex items-center gap-1.5 whitespace-nowrap transition-all ${active ? 'bg-inputBg text-textMain shadow-sm border border-borderBase' : 'text-textMuted hover:text-textMain hover:bg-inputBg'}`}><Icon size={15} /> {label}{badge > 0 && <span className={`${isVersus ? 'bg-red-600' : 'bg-primary'} text-white text-[10px] px-1.5 py-0.5 rounded-full`}>{badge}</span>}</button>;
 const MobileNavButton = ({ active, onClick, icon: Icon, label, badge, isVersus }: any) => <button onClick={onClick} className={`flex flex-col items-center gap-1 ${active ? (isVersus ? 'text-red-500' : 'text-primary') : 'text-textMuted'}`}><div className="relative"><Icon size={24} />{badge > 0 && <span className="absolute -top-1 -right-1 bg-red-600 text-white text-[10px] w-4 h-4 flex items-center justify-center rounded-full border border-surface">{badge}</span>}</div><span className="text-[10px] font-medium">{label}</span></button>;
 
 export default App;

@@ -30,19 +30,70 @@ export interface GradeOutcome {
   reason: string;
 }
 
+const TEAM_ALIASES: Record<string, string> = {
+  mancity: 'manchestercity',
+  manutd: 'manchesterunited',
+  manunited: 'manchesterunited',
+  spurs: 'tottenham',
+  tottenhamhotspur: 'tottenham',
+  wolves: 'wolverhampton',
+  wolverhamptonwanderers: 'wolverhampton',
+  barca: 'barcelona',
+  psg: 'parissaintgermain',
+  parissg: 'parissaintgermain',
+  bayern: 'bayernmunchen',
+  bayernmunich: 'bayernmunchen',
+  inter: 'internazionale',
+  intermilan: 'internazionale',
+  acmilan: 'milan',
+  atleti: 'atleticomadrid',
+  atletico: 'atleticomadrid',
+  dortmund: 'borussiadortmund',
+  bvb: 'borussiadortmund',
+  gladbach: 'borussiamonchengladbach',
+  mgladbach: 'borussiamonchengladbach',
+  leverkusen: 'bayerleverkusen',
+  bayer04leverkusen: 'bayerleverkusen',
+  nottmforest: 'nottinghamforest',
+  forest: 'nottinghamforest',
+  brightonhovealbion: 'brighton',
+  westhamunited: 'westham',
+  newcastleunited: 'newcastle',
+  sheffieldutd: 'sheffieldunited',
+  sheffutd: 'sheffieldunited',
+  crystalpalace: 'palace',
+  leicestercity: 'leicester',
+  ipswichtown: 'ipswich',
+  sportingcp: 'sportinglisbon',
+  asroma: 'roma',
+  sslazio: 'lazio',
+  sscnapoli: 'napoli',
+  rbleipzig: 'leipzig',
+  ol: 'lyon',
+  olympiquelyonnais: 'lyon',
+  om: 'marseille',
+  olympiquedemarseille: 'marseille',
+  athleticclub: 'athleticbilbao',
+  realbetisbalompie: 'realbetis',
+};
+
+const stripAccents = (value: string): string =>
+  value.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
 const normalizeTeam = (name: string): string => {
-  return name
+  const cleaned = stripAccents(name)
     .toLowerCase()
-    .replace(/\bfc\b|\bafc\b|\bcf\b|\bsc\b|\bunited\b|\bcity\b/g, (match) =>
-      // Keep "united" and "city" so Man City != Man United
-      match === 'united' || match === 'city' ? match : ''
+    .replace(
+      /\b(fc|afc|cf|sc|ac|as|ss|sv|bv|vfl|vfb|tsg|fsv|sl|cd|ud|rc|rcd|ssc|fk|sk|de|la|el|the)\b/g,
+      ' '
     )
     .replace(/[^a-z0-9]/g, '')
     .trim();
+  return TEAM_ALIASES[cleaned] || cleaned;
 };
 
 const normalizeSimple = (name: string): string =>
-  name.toLowerCase().replace(/[^a-z0-9]/g, '').trim();
+  stripAccents(name).toLowerCase().replace(/[^a-z0-9]/g, '').trim();
 
 export const parseFixtureName = (matchName: string): { home: string; away: string } => {
   const parts = matchName.split(/\s+vs\.?\s+|\s+v\s+|\s+-\s+|\s+–\s+/i);
@@ -53,13 +104,33 @@ export const parseFixtureName = (matchName: string): { home: string; away: strin
 };
 
 export const buildMatchResultId = (matchName: string, date: string): string => {
-  const safeName = matchName
+  const safeName = stripAccents(matchName)
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '_')
     .replace(/^_+|_+$/g, '')
     .slice(0, 60);
   const safeDate = (date || '').replace(/[^0-9-]/g, '').slice(0, 12);
   return `${safeDate}_${safeName || 'match'}`.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120);
+};
+
+const teamsMatch = (rawA: string, rawB: string): boolean => {
+  const a = normalizeTeam(rawA);
+  const b = normalizeTeam(rawB);
+  if (!a || !b) return false;
+  if (a === b) return true;
+  // Prevent Man City vs Man United or Real Madrid vs Real Sociedad false matches
+  const distinctPairs: [string, string][] = [
+    ['manchestercity', 'manchesterunited'],
+    ['milan', 'internazionale'],
+    ['realmadrid', 'realsociedad'],
+    ['realmadrid', 'realbetis'],
+    ['atleticomadrid', 'realmadrid'],
+    ['astonvilla', 'westham'],
+  ];
+  for (const [x, y] of distinctPairs) {
+    if ((a.includes(x) && b.includes(y)) || (a.includes(y) && b.includes(x))) return false;
+  }
+  return (a.length >= 4 && b.includes(a)) || (b.length >= 4 && a.includes(b));
 };
 
 export const doesFixtureMatchResult = (
@@ -69,7 +140,7 @@ export const doesFixtureMatchResult = (
 ): boolean => {
   if (!fixtureName || !result.matchName) return false;
 
-  // Date check: allow exact match or within +/- 1 day for timezone differences
+  // Date check: allow exact match or within +/- 2 days for timezone differences
   if (fixtureDate && result.date) {
     const t1 = Date.parse(fixtureDate);
     const t2 = Date.parse(result.date);
@@ -92,15 +163,7 @@ export const doesFixtureMatchResult = (
     return false;
   }
 
-  const pH = normalizeTeam(parsed.home);
-  const pA = normalizeTeam(parsed.away);
-  const rH = normalizeTeam(resHome);
-  const rA = normalizeTeam(resAway);
-
-  const sameHome = pH === rH || (pH.length >= 4 && rH.includes(pH)) || (rH.length >= 4 && pH.includes(rH));
-  const sameAway = pA === rA || (pA.length >= 4 && rA.includes(pA)) || (rA.length >= 4 && pA.includes(rA));
-
-  return sameHome && sameAway;
+  return teamsMatch(parsed.home, resHome) && teamsMatch(parsed.away, resAway);
 };
 
 const extractNumber = (text: string): number | null => {

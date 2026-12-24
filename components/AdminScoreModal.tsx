@@ -9,6 +9,8 @@ import {
   ChevronUp,
   Save,
   Ban,
+  CloudDownload,
+  RefreshCw,
 } from 'lucide-react';
 import { Slip, SlipStatus, LegStatus, VersusBet, VersusBetStatus } from '../types';
 import {
@@ -17,6 +19,12 @@ import {
   formatScoreLabel,
   parseFixtureName,
 } from '../services/matchGrader';
+import {
+  ApiMatchDraft,
+  computeScoreFetchRange,
+  fetchOfficialScoresFromApi,
+  matchApiResultsToFixtures,
+} from '../services/scoresApiService';
 
 interface AdminScoreModalProps {
   isOpen: boolean;
@@ -74,6 +82,9 @@ export const AdminScoreModal: React.FC<AdminScoreModalProps> = ({
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [fetchingApi, setFetchingApi] = useState(false);
+  const [apiMatched, setApiMatched] = useState<ApiMatchDraft[]>([]);
+  const [apiFetchedCount, setApiFetchedCount] = useState<number | null>(null);
 
   const pendingFixtures = useMemo<PendingFixtureSuggestion[]>(() => {
     const map = new Map<string, PendingFixtureSuggestion>();
@@ -185,6 +196,80 @@ export const AdminScoreModal: React.FC<AdminScoreModalProps> = ({
     }
   };
 
+  const handleFetchFromFootballData = async () => {
+    setError(null);
+    setFeedback(null);
+    setFetchingApi(true);
+    try {
+      const range = computeScoreFetchRange(pendingFixtures.map((f) => f.date));
+      const response = await fetchOfficialScoresFromApi(range);
+      setApiFetchedCount(response.count);
+      const matched = matchApiResultsToFixtures(response.matches, pendingFixtures);
+      setApiMatched(matched);
+      if (pendingFixtures.length === 0) {
+        setFeedback(`Fetched ${response.count} finished match${response.count === 1 ? '' : 'es'} (${range.dateFrom} to ${range.dateTo}). No pending fixtures to match yet.`);
+      } else if (matched.length === 0) {
+        setFeedback(
+          `Checked ${response.count} finished match${response.count === 1 ? '' : 'es'} (${range.dateFrom} to ${range.dateTo}) — none matched your pending fixtures yet. Games may still be live, or enter manually below.`
+        );
+      } else {
+        setFeedback(
+          `Found ${matched.length} matching finished result${matched.length === 1 ? '' : 's'} from football-data.org! Review below and publish all, or click "Edit" to add corners/cards.`
+        );
+      }
+    } catch (e: any) {
+      setError(e?.message || 'Could not fetch scores from football-data.org.');
+    } finally {
+      setFetchingApi(false);
+    }
+  };
+
+  const fillFromApiDraft = (draft: ApiMatchDraft) => {
+    const existing = results.find((r) => r.id === draft.id);
+    setEditingId(existing ? existing.id : null);
+    setMatchName(draft.matchName);
+    setHomeTeam(draft.homeTeam);
+    setAwayTeam(draft.awayTeam);
+    setLeague(draft.league || '');
+    setDate(draft.date);
+    setStatus(draft.status);
+    setHomeGoals(String(draft.homeGoals));
+    setAwayGoals(String(draft.awayGoals));
+    setHtHome(typeof draft.htHomeGoals === 'number' ? String(draft.htHomeGoals) : '');
+    setHtAway(typeof draft.htAwayGoals === 'number' ? String(draft.htAwayGoals) : '');
+    if (typeof draft.htHomeGoals === 'number') setShowAdvanced(true);
+    setNotes(draft.notes || '');
+    setError(null);
+    setFeedback(null);
+  };
+
+  const handlePublishAllApiMatches = async () => {
+    if (apiMatched.length === 0) return;
+    setBusy(true);
+    setError(null);
+    setFeedback(null);
+    let totalSolo = 0;
+    let totalVersus = 0;
+    let publishedCount = 0;
+    try {
+      for (const draft of apiMatched) {
+        const existsAlready = results.some((r) => r.id === draft.id);
+        const stats = await onPublishResult({ ...draft, published: true }, existsAlready);
+        totalSolo += stats.soloGraded;
+        totalVersus += stats.versusGraded;
+        publishedCount += 1;
+      }
+      setFeedback(
+        `Published ${publishedCount} official score${publishedCount === 1 ? '' : 's'}! Graded ${totalSolo} solo leg${totalSolo === 1 ? '' : 's'} & ${totalVersus} versus pick${totalVersus === 1 ? '' : 's'}.`
+      );
+      setApiMatched([]);
+    } catch (e: any) {
+      setError(e?.message || 'Failed to publish one or more fetched results.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleSubmit = async () => {
     setError(null);
     setFeedback(null);
@@ -289,6 +374,80 @@ export const AdminScoreModal: React.FC<AdminScoreModalProps> = ({
               {error}
             </div>
           )}
+
+          {/* Auto-Fetch from football-data.org */}
+          <div className="p-4 rounded-xl bg-blue-500/5 border border-primary/25 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h4 className="text-xs font-bold uppercase tracking-wider text-primary flex items-center gap-1.5">
+                  <CloudDownload size={15} />
+                  Auto-Fetch Scores (football-data.org)
+                </h4>
+                <p className="text-[11px] text-textMuted mt-0.5">
+                  Automatically pulls finished FT &amp; HT scores with zero AI. Use the manual form below as backup for corners, cards, or smaller leagues.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleFetchFromFootballData}
+                disabled={fetchingApi || busy}
+                className="px-4 py-2 rounded-lg bg-primary hover:bg-blue-600 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
+              >
+                <RefreshCw size={13} className={fetchingApi ? 'animate-spin' : ''} />
+                {fetchingApi ? 'Fetching...' : 'Fetch Latest Scores'}
+              </button>
+            </div>
+
+            {apiMatched.length > 0 && (
+              <div className="space-y-2 pt-2 border-t border-borderBase/60">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span className="text-[11px] font-bold text-textMain">
+                    Matched Pending Fixtures ({apiMatched.length})
+                    {apiFetchedCount !== null ? ` · from ${apiFetchedCount} finished games` : ''}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handlePublishAllApiMatches}
+                    disabled={busy}
+                    className="px-3 py-1.5 rounded-lg bg-success hover:bg-emerald-600 text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"
+                  >
+                    <CheckCircle2 size={13} />
+                    {busy ? 'Publishing...' : 'Publish & Grade All'}
+                  </button>
+                </div>
+                <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
+                  {apiMatched.map((m) => (
+                    <div
+                      key={m.id}
+                      className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-surface border border-borderBase text-xs"
+                    >
+                      <div className="min-w-0">
+                        <span className="font-bold text-textMain">{m.matchName}</span>{' '}
+                        <span className="font-mono font-bold text-success">
+                          {m.status === 'VOID'
+                            ? 'VOID'
+                            : `${m.homeGoals}-${m.awayGoals} FT${
+                                typeof m.htHomeGoals === 'number' && typeof m.htAwayGoals === 'number'
+                                  ? ` (HT ${m.htHomeGoals}-${m.htAwayGoals})`
+                                  : ''
+                              }`}
+                        </span>
+                        <span className="text-textMuted ml-2">{m.date}</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => fillFromApiDraft(m)}
+                        className="text-[11px] font-bold text-orange-500 hover:underline shrink-0"
+                        title="Load into manual form to add corners, cards, or edit before publishing"
+                      >
+                        Edit / Add Stats
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
 
           {/* Pending Fixtures Quick Fill */}
           {pendingFixtures.length > 0 && (
