@@ -1,8 +1,7 @@
 
 import React, { useState, useEffect } from 'react';
-import { ChevronDown, ChevronUp, RefreshCw, Trophy, XCircle, Clock, Check, Pencil, Gavel, Save, X, Ban, Folder, Info, Activity, Trash2, Lock, AlertTriangle } from 'lucide-react';
+import { ChevronDown, ChevronUp, Trophy, XCircle, Clock, Check, Pencil, Gavel, Save, X, Ban, Folder, Info, Activity, Trash2, Lock } from 'lucide-react';
 import { Slip, SlipStatus, Leg, LegStatus, Currency, CURRENCY_SYMBOLS, formatMarketName } from '../types';
-import { validateSlipWithGemini, validateLegsWithGemini } from '../services/geminiService';
 
 export const cleanNotes = (notes: any): string => {
   if (!notes || typeof notes !== 'string') return '';
@@ -64,11 +63,8 @@ interface SlipCardProps {
 
 const SlipCard: React.FC<SlipCardProps> = ({ slip, onUpdate, onEdit, onDelete, symbol }) => {
   const [expanded, setExpanded] = useState(false);
-  const [checking, setChecking] = useState(false);
-  const [checkingLegs, setCheckingLegs] = useState<Set<string>>(new Set());
   const [isSettling, setIsSettling] = useState(false);
   const [editedLegs, setEditedLegs] = useState<Leg[]>([]);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const getStatusColor = (status: SlipStatus | LegStatus) => {
     switch (status) {
@@ -94,112 +90,6 @@ const SlipCard: React.FC<SlipCardProps> = ({ slip, onUpdate, onEdit, onDelete, s
     if (legs.some(l => l.status === LegStatus.PENDING)) return SlipStatus.PENDING;
     if (legs.every(l => l.status === LegStatus.VOID)) return SlipStatus.VOID;
     return SlipStatus.WON;
-  };
-
-  const handleAICheck = async (e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (checking || slip.legs.length === 0) return;
-    setChecking(true);
-    setErrorMessage(null);
-    try {
-      const pendingLegs = slip.legs.filter(l => l.status === LegStatus.PENDING);
-      if (pendingLegs.length === 0) {
-        const newStatus = calculateSlipStatus(slip.legs);
-        onUpdate({ ...slip, status: newStatus });
-        return;
-      }
-      const response = await validateLegsWithGemini(pendingLegs);
-      const results = Array.isArray(response?.results) ? response.results : [];
-      const sources = Array.isArray(response?.sources) ? response.sources : [];
-      const updatedLegs = slip.legs.map(leg => {
-        const update = results.find(r => r.legId === leg.id);
-        if (update) {
-          const rawStatus = (update.status || '').toUpperCase().trim();
-          let status: LegStatus = LegStatus.PENDING;
-          if (rawStatus === 'WON') status = LegStatus.WON;
-          else if (rawStatus === 'LOST') status = LegStatus.LOST;
-          else if (rawStatus === 'VOID') status = LegStatus.VOID;
-
-          const isCurrentlyConfirmed = leg.status === LegStatus.WON || leg.status === LegStatus.LOST || leg.status === LegStatus.VOID;
-          if (isCurrentlyConfirmed && status === LegStatus.PENDING) {
-            // Once confirmed/locked, do not return to PENDING
-            return leg;
-          }
-
-          const safeScore = typeof update.score === 'string' ? update.score : (update.score ? String(update.score) : '');
-          const safeReason = typeof (update as any).reason === 'string' ? (update as any).reason : '';
-          return { ...leg, status, resultScore: safeScore, notes: cleanNotes(safeReason || leg.notes) };
-        }
-        return leg;
-      });
-      const newStatus = calculateSlipStatus(updatedLegs);
-      onUpdate({ ...slip, legs: updatedLegs, status: newStatus, groundingUrls: Array.from(new Set([...(slip.groundingUrls || []), ...sources])) });
-    } catch (error: any) {
-      console.error("AI check error:", error);
-      const msg = String(error?.message || error);
-      if (msg.includes('invalid') || msg.includes('API_KEY_INVALID')) {
-        setErrorMessage("Gemini API key is invalid or incomplete. Please verify your GEMINI_API_KEY.");
-      } else if (msg.includes('leaked') || msg.includes('PERMISSION_DENIED') || msg.includes('403')) {
-        setErrorMessage("API key reported as leaked and revoked by Google. Settle manually or update GEMINI_API_KEY.");
-      } else if (msg.includes('configured') || msg.includes('missing') || msg.includes('API key')) {
-        setErrorMessage("Gemini API key is not configured. Please settle manually or configure GEMINI_API_KEY.");
-      } else if (msg.includes('429') || msg.includes('quota') || msg.includes('exhausted') || msg.includes('LIMIT')) {
-        setErrorMessage("Gemini API rate limit reached (429). Please wait 30-60 seconds to retry, or settle manually with the Gavel icon.");
-      } else {
-        setErrorMessage("Verification failed. Please check connection or settle manually with the Gavel icon.");
-      }
-    } finally {
-      setChecking(false);
-    }
-  };
-
-  const handleLegAICheck = async (legId: string, e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (checkingLegs.has(legId)) return;
-    setCheckingLegs(prev => new Set(prev).add(legId));
-    setErrorMessage(null);
-    try {
-      const legToCheck = slip.legs.find(l => l.id === legId);
-      if (!legToCheck) return;
-      const response = await validateLegsWithGemini([legToCheck]);
-      const results = Array.isArray(response?.results) ? response.results : [];
-      const sources = Array.isArray(response?.sources) ? response.sources : [];
-      const update = results.find(r => r.legId === legId);
-      if (update) {
-        const rawStatus = (update.status || '').toUpperCase().trim();
-        let status: LegStatus = LegStatus.PENDING;
-        if (rawStatus === 'WON') status = LegStatus.WON;
-        else if (rawStatus === 'LOST') status = LegStatus.LOST;
-        else if (rawStatus === 'VOID') status = LegStatus.VOID;
-
-        const isCurrentlyConfirmed = legToCheck.status === LegStatus.WON || legToCheck.status === LegStatus.LOST || legToCheck.status === LegStatus.VOID;
-        if (isCurrentlyConfirmed && status === LegStatus.PENDING) {
-          // Keep currently confirmed state
-          return;
-        }
-
-        const safeScore = typeof update.score === 'string' ? update.score : (update.score ? String(update.score) : '');
-        const safeReason = typeof (update as any).reason === 'string' ? (update as any).reason : '';
-        const updatedLegs = slip.legs.map(l => l.id === legId ? { ...l, status, resultScore: safeScore, notes: cleanNotes(safeReason || l.notes) } : l);
-        onUpdate({ ...slip, legs: updatedLegs, status: calculateSlipStatus(updatedLegs), groundingUrls: Array.from(new Set([...(slip.groundingUrls || []), ...sources])) });
-      }
-    } catch (error: any) {
-      console.error("AI leg check error:", error);
-      const msg = String(error?.message || error);
-      if (msg.includes('invalid') || msg.includes('API_KEY_INVALID')) {
-        setErrorMessage("Gemini API key is invalid or incomplete. Please verify your GEMINI_API_KEY.");
-      } else if (msg.includes('leaked') || msg.includes('PERMISSION_DENIED') || msg.includes('403')) {
-        setErrorMessage("API key reported as leaked by Google. Settle manually or update GEMINI_API_KEY.");
-      } else if (msg.includes('configured') || msg.includes('missing') || msg.includes('API key')) {
-        setErrorMessage("Gemini API key is not configured. Please settle manually.");
-      } else if (msg.includes('429') || msg.includes('quota') || msg.includes('exhausted') || msg.includes('LIMIT')) {
-        setErrorMessage("Gemini API quota exceeded (429 rate limit). Please settle this leg manually.");
-      } else {
-        setErrorMessage("Failed to fetch score. Please try again or settle manually.");
-      }
-    } finally {
-      setCheckingLegs(prev => { const next = new Set(prev); next.delete(legId); return next; });
-    }
   };
 
   const startSettling = (e: React.MouseEvent) => { e.stopPropagation(); setEditedLegs([...slip.legs]); setIsSettling(true); setExpanded(true); };
@@ -236,9 +126,6 @@ const SlipCard: React.FC<SlipCardProps> = ({ slip, onUpdate, onEdit, onDelete, s
               {slip.status === SlipStatus.PENDING ? (
                 <>
                   <button onClick={startSettling} className="p-2 rounded-lg text-textMuted hover:text-primary hover:bg-primary/10 transition-colors" title="Manual Settle"><Gavel size={16} /></button>
-                  {slip.legs.some(l => l.status === LegStatus.PENDING) && (
-                    <button onClick={handleAICheck} disabled={checking} className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-bold uppercase tracking-wide transition-all ${checking ? 'bg-inputBg text-textMuted' : 'bg-primary/20 text-primary hover:bg-primary/30'}`}><RefreshCw size={14} className={checking ? "animate-spin" : ""} />{checking ? 'Checking...' : 'Check'}</button>
-                  )}
                   {onEdit && <button onClick={(e) => { e.stopPropagation(); onEdit(slip); }} className="p-2 rounded-lg text-textMuted hover:text-textMain transition-all" title="Edit Slip"><Pencil size={14} /></button>}
                 </>
               ) : (
@@ -255,15 +142,6 @@ const SlipCard: React.FC<SlipCardProps> = ({ slip, onUpdate, onEdit, onDelete, s
           )}
         </div>
       </div>
-      {errorMessage && (
-        <div className="mx-5 mb-4 p-3 rounded-lg border border-danger/30 bg-danger/5 text-xs text-textMain flex items-center justify-between gap-2 animate-fade-in shadow-sm">
-          <div className="flex items-center gap-2">
-            <AlertTriangle size={14} className="text-danger shrink-0" />
-            <span>{errorMessage}</span>
-          </div>
-          <button onClick={(e) => { e.stopPropagation(); setErrorMessage(null); }} className="text-textMuted hover:text-textMain shrink-0 cursor-pointer"><X size={14} /></button>
-        </div>
-      )}
       {expanded && (
         <div className="border-t border-borderBase bg-background/30 p-4">
           <div className="space-y-2">
@@ -300,9 +178,6 @@ const SlipCard: React.FC<SlipCardProps> = ({ slip, onUpdate, onEdit, onDelete, s
                         )}
                     </div>
                     <div className="ml-0 md:ml-4 flex items-center gap-3">
-                        {!isSettling && slip.status === SlipStatus.PENDING && leg.status === LegStatus.PENDING && (
-                          <button onClick={(e) => handleLegAICheck(leg.id, e)} disabled={checkingLegs.has(leg.id)} className={`p-1.5 rounded-lg border transition-all ${checkingLegs.has(leg.id) ? 'bg-inputBg text-textMuted' : 'bg-surface hover:text-primary'}`} title="Verify this selection with AI"><RefreshCw size={12} className={checkingLegs.has(leg.id) ? "animate-spin" : ""} /></button>
-                        )}
                         {isSettling ? (
                           <div className="flex gap-1 bg-inputBg p-1 rounded-lg border border-borderBase">
                             <button onClick={() => updateLegStatus(leg.id, LegStatus.WON)} className={`p-1.5 rounded ${leg.status === LegStatus.WON ? 'bg-success text-white' : 'text-textMuted'}`} title="Won"><Check size={14} /></button>

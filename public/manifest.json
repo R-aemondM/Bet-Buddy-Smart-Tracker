@@ -1,7 +1,7 @@
 {
   "id": "bbrm_2525_v1",
-  "name": "Bet Buddy Smart Tracker",
-  "short_name": "Bet Buddy",
+  "name": "Hot Streak",
+  "short_name": "Hot Streak",
   "description": "Bet before you bet",
   "start_url": "/",
   "scope": "/",
@@ -53,14 +53,14 @@
       "sizes": "1280x720",
       "type": "image/png",
       "form_factor": "wide",
-      "label": "Bet Buddy Desktop Dashboard and Slip Tracker"
+      "label": "Hot Streak Desktop Dashboard and Slip Tracker"
     },
     {
       "src": "/screenshots/screenshot-narrow.png",
       "sizes": "720x1280",
       "type": "image/png",
       "form_factor": "narrow",
-      "label": "Bet Buddy Mobile Overview and Active Slips"
+      "label": "Hot Streak Mobile Overview and Active Slips"
     }
   ],
   "shortcuts": [

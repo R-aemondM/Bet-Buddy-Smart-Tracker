@@ -1,6 +1,6 @@
 
 import React, { useState, useEffect } from 'react';
-import { LayoutDashboard, PlusCircle, History, Wallet, TrendingUp, Trophy, Settings as SettingsIcon, Sun, Moon, Trash2, X, BarChart3, FolderOpen, Edit2, Check, Plus, Coins, ArrowUpCircle, Save, AlertTriangle, RefreshCw, Swords, User, LogIn, LogOut, ClipboardCheck, CheckCircle2, CloudDownload } from 'lucide-react';
+import { LayoutDashboard, PlusCircle, History, Wallet, TrendingUp, Trophy, Settings as SettingsIcon, Sun, Moon, Trash2, X, BarChart3, FolderOpen, Edit2, Check, Plus, Coins, ArrowUpCircle, Save, AlertTriangle, Swords, User, LogIn, LogOut, ClipboardCheck, CheckCircle2, CloudDownload } from 'lucide-react';
 import { collection, limit, onSnapshot, query, where } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from './firebase';
 import { useFirebaseAuth } from './components/FirebaseProvider';
@@ -42,7 +42,6 @@ import { NewVersusBetForm } from './components/NewVersusBetForm';
 import { VersusBetList } from './components/VersusBetList';
 import { VersusDashboard } from './components/VersusDashboard';
 import { VersusStatsPanel } from './components/VersusStatsPanel';
-import { validateSlipWithGemini, validateLegsWithGemini } from './services/geminiService';
 
 const DEFAULT_LEAGUES = [
   'EPL', 'La Liga', 'Bundesliga', 'Serie A', 'Ligue 1', 
@@ -143,15 +142,6 @@ const App: React.FC = () => {
   const [newLeagueInput, setNewLeagueInput] = useState('');
   const [isEditingBalance, setIsEditingBalance] = useState(false);
 
-  const [isAutochecking, setIsAutochecking] = useState(false);
-  const [autocheckProgress, setAutocheckProgress] = useState({ current: 0, total: 0 });
-  const [geminiError, setGeminiError] = useState<string | null>(null);
-  const slipsRef = React.useRef(slips);
-
-  useEffect(() => {
-    slipsRef.current = slips;
-  }, [slips]);
-
   // ==========================================
   // Versus Mode State (Completely Separate)
   // ==========================================
@@ -214,12 +204,6 @@ const App: React.FC = () => {
 
   const effectiveVersusPlayers = activeRoom ? onlineMembers : versusPlayers;
   const effectiveVersusBets = activeRoom ? onlineBets : versusBets;
-
-  const versusBetsRef = React.useRef(effectiveVersusBets);
-
-  useEffect(() => {
-    versusBetsRef.current = effectiveVersusBets;
-  }, [effectiveVersusBets]);
 
   useEffect(() => {
     if (activeRoomId) {
@@ -480,318 +464,6 @@ const App: React.FC = () => {
 
     setStats({ totalSlips, wins, losses, winRate, totalStaked, totalReturned, profit, roi });
   }, [slips]);
-
-  const calculateSlipStatus = (legs: Leg[]): SlipStatus => {
-    if (legs.some(l => l.status === LegStatus.LOST)) return SlipStatus.LOST;
-    if (legs.some(l => l.status === LegStatus.PENDING)) return SlipStatus.PENDING;
-    if (legs.every(l => l.status === LegStatus.VOID)) return SlipStatus.VOID;
-    return SlipStatus.WON;
-  };
-
-  const triggerAutoCheck = async () => {
-    const pendingSlips = slipsRef.current.filter(s => s.status === SlipStatus.PENDING);
-    if (pendingSlips.length === 0 || isAutochecking) return;
-    
-    setIsAutochecking(true);
-    setAutocheckProgress({ current: 0, total: pendingSlips.length });
-    
-    // Gather all legs of all pending slips that are PENDING.
-    // Once a leg is settled, it doesn't need validation anymore.
-    const allPendingLegs: Leg[] = [];
-    const legIdToSlipIdMap = new Map<string, string>();
-    
-    pendingSlips.forEach(slip => {
-      slip.legs.forEach(leg => {
-        if (leg.status === LegStatus.PENDING) {
-          allPendingLegs.push(leg);
-          legIdToSlipIdMap.set(leg.id, slip.id);
-        }
-      });
-    });
-
-    if (allPendingLegs.length === 0) {
-      // Recalculate slip statuses directly if there are no pending legs but slips are pending
-      setSlips(prevSlips => {
-        return prevSlips.map(slip => {
-          if (slip.status === SlipStatus.PENDING) {
-            const newStatus = calculateSlipStatus(slip.legs);
-            if (slip.status !== newStatus) {
-              return { ...slip, status: newStatus };
-            }
-          }
-          return slip;
-        });
-      });
-      setIsAutochecking(false);
-      return;
-    }
-
-    // Batch the pending legs to process them.
-    // Batch size of 10 legs minimizes total API roundtrips and prevents rate limit spikes.
-    const BATCH_SIZE = 10;
-    const legBatches: Leg[][] = [];
-    for (let i = 0; i < allPendingLegs.length; i += BATCH_SIZE) {
-      legBatches.push(allPendingLegs.slice(i, i + BATCH_SIZE));
-    }
-
-    let processedLegsCount = 0;
-
-    for (let b = 0; b < legBatches.length; b++) {
-      const batch = legBatches[b];
-      
-      try {
-        const response = await validateLegsWithGemini(batch);
-        setGeminiError(null);
-
-        // Update the slips atomically using functional state update
-        const batchUpdates = Array.isArray(response?.results) ? response.results : [];
-        const batchSources = Array.isArray(response?.sources) ? response.sources : [];
-
-        if (batchUpdates.length > 0) {
-          const updatedToSync: Slip[] = [];
-          setSlips(prevSlips => {
-            return prevSlips.map(slip => {
-              // Find if this slip has any leg updates in this batch
-              const updatesForThisSlip = batchUpdates.filter(update => {
-                const updatedSlipId = legIdToSlipIdMap.get(update.legId);
-                return updatedSlipId === slip.id;
-              });
-
-              if (updatesForThisSlip.length === 0) {
-                return slip; // No changes for this slip in this batch
-              }
-
-              // If the slip itself was manually settled/confirmed during execution, do not touch it
-              if (slip.status !== SlipStatus.PENDING) {
-                return slip;
-              }
-
-              let slipLegsUpdated = false;
-              const updatedLegs = slip.legs.map(leg => {
-                const update = updatesForThisSlip.find(u => u.legId === leg.id);
-                if (update) {
-                  const rawStatus = (update.status || '').toUpperCase().trim();
-                  let status: LegStatus = LegStatus.PENDING;
-                  if (rawStatus === 'WON') status = LegStatus.WON;
-                  else if (rawStatus === 'LOST') status = LegStatus.LOST;
-                  else if (rawStatus === 'VOID') status = LegStatus.VOID;
-
-                  // Once confirmed/locked, do not return to PENDING and do not override existing settled state
-                  const isCurrentlyConfirmed = leg.status === LegStatus.WON || leg.status === LegStatus.LOST || leg.status === LegStatus.VOID;
-                  if (isCurrentlyConfirmed) {
-                    return leg;
-                  }
-
-                  const safeScore = typeof update.score === 'string' ? update.score : (update.score ? String(update.score) : '');
-                  const safeReason = typeof (update as any).reason === 'string' ? (update as any).reason : '';
-
-                  if (leg.status !== status || leg.resultScore !== safeScore) {
-                    slipLegsUpdated = true;
-                  }
-
-                  return {
-                    ...leg,
-                    status,
-                    resultScore: safeScore,
-                    notes: cleanNotes(safeReason || leg.notes)
-                  };
-                }
-                return leg;
-              });
-
-              if (slipLegsUpdated) {
-                const newStatus = calculateSlipStatus(updatedLegs);
-                const updatedSlip: Slip = {
-                  ...slip,
-                  legs: updatedLegs,
-                  status: newStatus,
-                  groundingUrls: Array.from(new Set([...(slip.groundingUrls || []), ...batchSources]))
-                };
-                updatedToSync.push(updatedSlip);
-                return updatedSlip;
-              }
-
-              return slip;
-            });
-          });
-
-          if (user && updatedToSync.length > 0) {
-            updatedToSync.forEach(s => {
-              saveSoloSlipToCloud(user.uid, s, true).catch(() => {});
-            });
-          }
-        }
-
-      } catch (err: any) {
-        const errMsg = String(err?.message || err);
-        const isQuota = errMsg.includes('429') || errMsg.includes('quota') || errMsg.includes('exhausted') || errMsg.includes('RESOURCE_EXHAUSTED');
-        const isLeaked = errMsg.includes('leaked') || errMsg.includes('PERMISSION_DENIED') || errMsg.includes('403');
-        const isInvalidKey = errMsg.includes('invalid') || errMsg.includes('API_KEY_INVALID');
-        const isMissingKey = errMsg.includes('configured') || errMsg.includes('missing');
-
-        if (isInvalidKey) {
-          console.error(`Autocheck batch failed (invalid key):`, errMsg);
-          setGeminiError('invalid_key');
-        } else if (isLeaked) {
-          console.error(`Autocheck batch failed (leaked key):`, errMsg);
-          setGeminiError('leaked_key');
-        } else if (isQuota) {
-          console.warn(`Autocheck batch suspended due to API quota limit:`, errMsg);
-          setGeminiError('quota');
-        } else if (isMissingKey) {
-          console.error(`Autocheck batch failed (missing key):`, errMsg);
-          setGeminiError('missing_key');
-        } else {
-          console.error(`Autocheck batch failed:`, err);
-          setGeminiError('api_error');
-        }
-        break; // Stop calling more batches once an error is encountered
-      }
-
-      processedLegsCount += batch.length;
-      const estimatedSlipsCompleted = Math.min(
-        pendingSlips.length,
-        Math.round((processedLegsCount / allPendingLegs.length) * pendingSlips.length)
-      );
-      setAutocheckProgress({ current: estimatedSlipsCompleted, total: pendingSlips.length });
-
-      // If we have more batches, wait a safe throttle delay to respect free-tier per-minute rate limits
-      if (b < legBatches.length - 1) {
-        await new Promise(resolve => setTimeout(resolve, 3500));
-      }
-    }
-    
-    setIsAutochecking(false);
-  };
-
-  const triggerVersusAutoCheck = async () => {
-    const pendingBets = versusBetsRef.current.filter(b => b.status === VersusBetStatus.PENDING);
-    if (pendingBets.length === 0 || isAutochecking) return;
-
-    setIsAutochecking(true);
-    setAutocheckProgress({ current: 0, total: pendingBets.length });
-
-    // Construct virtual legs (2 per Versus bet)
-    const allVirtualLegs: Leg[] = [];
-    pendingBets.forEach(bet => {
-      allVirtualLegs.push({
-        id: `${bet.id}__A`,
-        matchName: bet.matchName,
-        league: bet.league,
-        date: bet.date,
-        type: bet.sideA.market,
-        selection: bet.sideA.selection,
-        status: bet.sideA.status,
-      });
-      allVirtualLegs.push({
-        id: `${bet.id}__B`,
-        matchName: bet.matchName,
-        league: bet.league,
-        date: bet.date,
-        type: bet.sideB.market,
-        selection: bet.sideB.selection,
-        status: bet.sideB.status,
-      });
-    });
-
-    const BATCH_SIZE = 10;
-    const legBatches: Leg[][] = [];
-    for (let i = 0; i < allVirtualLegs.length; i += BATCH_SIZE) {
-      legBatches.push(allVirtualLegs.slice(i, i + BATCH_SIZE));
-    }
-
-    let processedCount = 0;
-
-    for (let b = 0; b < legBatches.length; b++) {
-      const batch = legBatches[b];
-      try {
-        const response = await validateLegsWithGemini(batch);
-        setGeminiError(null);
-
-        const batchUpdates = Array.isArray(response?.results) ? response.results : [];
-        const batchSources = Array.isArray(response?.sources) ? response.sources : [];
-
-        if (batchUpdates.length > 0) {
-          const parseStatus = (raw: any, fallback: LegStatus): LegStatus => {
-            const val = String(raw || '').toUpperCase().trim();
-            if (val === 'WON') return LegStatus.WON;
-            if (val === 'LOST') return LegStatus.LOST;
-            if (val === 'VOID') return LegStatus.VOID;
-            if (val === 'PENDING') return LegStatus.PENDING;
-            return fallback;
-          };
-
-          const computeUpdatedBet = (bet: VersusBet): VersusBet | null => {
-            if (bet.status !== VersusBetStatus.PENDING) return null;
-
-            const updateA = batchUpdates.find(u => u.legId === `${bet.id}__A`);
-            const updateB = batchUpdates.find(u => u.legId === `${bet.id}__B`);
-            if (!updateA && !updateB) return null;
-
-            const nextStatusA = updateA ? parseStatus(updateA.status, bet.sideA.status) : bet.sideA.status;
-            const nextStatusB = updateB ? parseStatus(updateB.status, bet.sideB.status) : bet.sideB.status;
-            const nextBetStatus = calculateVersusStatus(nextStatusA, nextStatusB);
-
-            return {
-              ...bet,
-              sideA: {
-                ...bet.sideA,
-                status: nextStatusA,
-                resultScore: updateA?.score ? String(updateA.score) : bet.sideA.resultScore,
-                notes: cleanNotes((updateA as any)?.reason || bet.sideA.notes),
-              },
-              sideB: {
-                ...bet.sideB,
-                status: nextStatusB,
-                resultScore: updateB?.score ? String(updateB.score) : bet.sideB.resultScore,
-                notes: cleanNotes((updateB as any)?.reason || bet.sideB.notes),
-              },
-              status: nextBetStatus,
-              settledAt: nextBetStatus !== VersusBetStatus.PENDING ? Date.now() : undefined,
-              groundingUrls: Array.from(new Set([...(bet.groundingUrls || []), ...batchSources])),
-            };
-          };
-
-          if (activeRoom && user) {
-            const updatesToSave = versusBetsRef.current
-              .map(computeUpdatedBet)
-              .filter((b): b is VersusBet => b !== null);
-            for (const updatedBet of updatesToSave) {
-              await saveOnlineVersusBet(activeRoom.id, user.uid, updatedBet, true).catch(() => {});
-            }
-          } else {
-            setVersusBets(prevBets => prevBets.map(bet => computeUpdatedBet(bet) || bet));
-          }
-        }
-      } catch (err: any) {
-        const errMsg = String(err?.message || err);
-        const isQuota = errMsg.includes('429') || errMsg.includes('quota') || errMsg.includes('exhausted') || errMsg.includes('RESOURCE_EXHAUSTED');
-        const isLeaked = errMsg.includes('leaked') || errMsg.includes('PERMISSION_DENIED') || errMsg.includes('403');
-        const isInvalidKey = errMsg.includes('invalid') || errMsg.includes('API_KEY_INVALID');
-        const isMissingKey = errMsg.includes('configured') || errMsg.includes('missing');
-
-        if (isInvalidKey) setGeminiError('invalid_key');
-        else if (isLeaked) setGeminiError('leaked_key');
-        else if (isQuota) setGeminiError('quota');
-        else if (isMissingKey) setGeminiError('missing_key');
-        else setGeminiError('api_error');
-        break;
-      }
-
-      processedCount += batch.length;
-      const estimatedCompleted = Math.min(
-        pendingBets.length,
-        Math.round((processedCount / allVirtualLegs.length) * pendingBets.length)
-      );
-      setAutocheckProgress({ current: estimatedCompleted, total: pendingBets.length });
-
-      if (b < legBatches.length - 1) {
-        await new Promise(resolve => setTimeout(resolve, 3500));
-      }
-    }
-
-    setIsAutochecking(false);
-  };
 
 
 
@@ -1267,7 +939,6 @@ const App: React.FC = () => {
 
   const switchMode = (mode: 'solo' | 'versus') => {
     setAppMode(mode);
-    setGeminiError(null);
     if (activeTab === 'create') {
       setEditingSlip(null);
       setEditingVersusBet(null);
@@ -1283,7 +954,7 @@ const App: React.FC = () => {
              <div className={`${appMode === 'versus' ? 'bg-gradient-to-br from-red-600 to-orange-500 shadow-sm shadow-red-600/30' : 'bg-primary'} p-1.5 rounded-lg transition-colors`}>
                {appMode === 'versus' ? <Swords className="text-white" size={20} /> : <TrendingUp className="text-white" size={20} />}
              </div>
-             <h1 className="text-lg lg:text-xl font-bold text-textMain tracking-tight whitespace-nowrap">SmartBet<span className={appMode === 'versus' ? 'text-red-500' : 'text-primary'}>Tracker</span></h1>
+             <h1 className="text-lg lg:text-xl font-bold text-textMain tracking-tight whitespace-nowrap">Hot <span className={appMode === 'versus' ? 'text-red-500' : 'text-primary'}>Streak</span></h1>
           </div>
           <div className="hidden md:flex items-center gap-1 bg-inputBg p-1 rounded-lg border border-borderBase">
              <NavButton active={activeTab === 'dashboard'} onClick={() => setActiveTab('dashboard')} icon={LayoutDashboard} label="Overview" />
@@ -1323,12 +994,6 @@ const App: React.FC = () => {
                     }).join('')}
                   </span>
                 </div>
-              </div>
-            )}
-            {isAutochecking && (
-              <div className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold animate-pulse border ${appMode === 'versus' ? 'bg-red-500/10 border-red-500/25 text-red-500' : 'bg-primary/10 border-primary/20 text-primary'}`} title={`AI checking pending bets: ${autocheckProgress.current}/${autocheckProgress.total}`}>
-                <RefreshCw size={12} className="animate-spin" />
-                <span className="hidden lg:inline">Checking ({autocheckProgress.current}/{autocheckProgress.total})</span>
               </div>
             )}
             <div className="flex items-center gap-2">
@@ -1612,58 +1277,6 @@ const App: React.FC = () => {
           </div>
         )}
 
-        {geminiError && (
-          <div className="mb-6 p-4 rounded-xl border border-warning/30 bg-warning/5 text-textMain flex flex-col md:flex-row items-start md:items-center justify-between gap-4 animate-fade-in shadow-sm">
-            <div className="flex items-start gap-3">
-              <div className="p-2 rounded-lg bg-warning/15 text-warning shrink-0">
-                <AlertTriangle size={20} />
-              </div>
-              <div>
-                <h4 className="font-bold text-textMain">
-                  {geminiError === 'quota'
-                    ? 'Gemini API Quota Exceeded (429)'
-                    : geminiError === 'invalid_key'
-                    ? 'Gemini API Key Invalid'
-                    : geminiError === 'leaked_key'
-                    ? 'Gemini API Key Revoked by Google'
-                    : geminiError === 'missing_key'
-                    ? 'Gemini API Key Missing'
-                    : 'Gemini Verification Service Unavailable'}
-                </h4>
-                <p className="text-sm text-textMuted mt-0.5 leading-relaxed">
-                  {geminiError === 'quota'
-                    ? "Your Gemini API free-tier quota is currently exhausted (429 rate limit). Automatic background checks are temporarily paused. You can still settle your bets manually using the manual settlement (Gavel) icon."
-                    : geminiError === 'invalid_key'
-                    ? "The configured GEMINI_API_KEY appears to be invalid or incomplete. Please check your key in Google AI Studio and update the environment variable in Netlify."
-                    : geminiError === 'leaked_key'
-                    ? "Google automatically blocked this Gemini API key because it was exposed in the public code/repository. A fresh GEMINI_API_KEY needs to be generated in Google AI Studio. In the meantime, you can manually settle using the Gavel icon."
-                    : geminiError === 'missing_key'
-                    ? "No GEMINI_API_KEY was found in your deployment environment. You can settle bets manually using the Gavel icon."
-                    : "The Gemini verification service is experiencing connection issues. You can click 'Retry' to check again, or manually settle at any time."}
-                </p>
-              </div>
-            </div>
-            <div className="flex items-center gap-2 self-end md:self-center shrink-0">
-              <button
-                onClick={() => {
-                  setGeminiError(null);
-                  if (appMode === 'solo') triggerAutoCheck();
-                  else triggerVersusAutoCheck();
-                }}
-                className={`px-3 py-1.5 rounded-lg text-white text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${appMode === 'versus' ? 'bg-red-600 hover:bg-red-500' : 'bg-primary hover:bg-blue-600'}`}
-              >
-                <RefreshCw size={12} /> Retry
-              </button>
-              <button
-                onClick={() => setGeminiError(null)}
-                className="px-3 py-1.5 rounded-lg bg-inputBg border border-borderBase text-textMuted hover:text-textMain text-xs font-bold transition-all cursor-pointer"
-              >
-                Dismiss
-              </button>
-            </div>
-          </div>
-        )}
-
         {appMode === 'solo' ? (
           <>
             {uniqueFolders.length > 0 && activeTab !== 'create' && (
@@ -1739,18 +1352,6 @@ const App: React.FC = () => {
                       >
                         <ClipboardCheck size={12} className={isSyncingResults ? "animate-spin" : ""} />
                         {isSyncingResults ? "Syncing..." : "Sync Scores"}
-                      </button>
-                    )}
-                    {slips.some(s => s.status === SlipStatus.PENDING) && (
-                      <button
-                        type="button"
-                        onClick={triggerAutoCheck}
-                        disabled={isAutochecking}
-                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-inputBg border border-borderBase text-textMuted hover:text-textMain disabled:opacity-50 transition-all"
-                        title="Optional AI backup check for pending slips"
-                      >
-                        <RefreshCw size={12} className={isAutochecking ? "animate-spin" : ""} />
-                        {isAutochecking ? "Checking..." : "AI Check"}
                       </button>
                     )}
                   </div>
@@ -1850,18 +1451,6 @@ const App: React.FC = () => {
                       >
                         <ClipboardCheck size={12} className={isSyncingResults ? "animate-spin" : ""} />
                         {isSyncingResults ? "Syncing..." : "Sync Scores"}
-                      </button>
-                    )}
-                    {effectiveVersusBets.some(b => b.status === VersusBetStatus.PENDING) && (
-                      <button
-                        type="button"
-                        onClick={triggerVersusAutoCheck}
-                        disabled={isAutochecking}
-                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-inputBg border border-borderBase text-textMuted hover:text-textMain disabled:opacity-50 transition-all"
-                        title="Optional AI backup check for pending versus duels"
-                      >
-                        <RefreshCw size={12} className={isAutochecking ? "animate-spin" : ""} />
-                        {isAutochecking ? "Checking..." : "AI Check"}
                       </button>
                     )}
                   </div>

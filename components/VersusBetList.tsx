@@ -7,20 +7,17 @@ import {
   XCircle,
   Ban,
   Gavel,
-  RefreshCw,
   Pencil,
   Trash2,
   Save,
   X,
   Lock,
-  AlertTriangle,
   Info,
   Scale,
 } from 'lucide-react';
 import {
   CURRENCY_SYMBOLS,
   Currency,
-  Leg,
   LegStatus,
   VersusBet,
   VersusBetStatus,
@@ -28,7 +25,6 @@ import {
   calculateVersusStatus,
   formatMarketName,
 } from '../types';
-import { validateLegsWithGemini } from '../services/geminiService';
 import { cleanNotes } from './SlipList';
 
 interface VersusBetListProps {
@@ -96,12 +92,10 @@ const VersusBetCard: React.FC<VersusBetCardProps> = ({
   onEdit,
   onDelete,
 }) => {
-  const [checking, setChecking] = useState(false);
   const [isSettling, setIsSettling] = useState(false);
   const [statusA, setStatusA] = useState<LegStatus>(bet.sideA.status);
   const [statusB, setStatusB] = useState<LegStatus>(bet.sideB.status);
   const [scoreInput, setScoreInput] = useState<string>(bet.sideA.resultScore || bet.sideB.resultScore || '');
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const playerA = players.find((p) => p.id === bet.sideA.playerId);
   const playerB = players.find((p) => p.id === bet.sideB.playerId);
@@ -155,91 +149,6 @@ const VersusBetCard: React.FC<VersusBetCardProps> = ({
         return 'text-warning bg-warning/10 border-warning/20';
       default:
         return 'text-textMuted bg-inputBg border-borderBase';
-    }
-  };
-
-  const handleAICheck = async (e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (checking) return;
-    setChecking(true);
-    setErrorMessage(null);
-
-    try {
-      const virtualLegs: Leg[] = [
-        {
-          id: `${bet.id}__A`,
-          matchName: bet.matchName,
-          league: bet.league,
-          date: bet.date,
-          type: bet.sideA.market,
-          selection: bet.sideA.selection,
-          status: bet.sideA.status,
-        },
-        {
-          id: `${bet.id}__B`,
-          matchName: bet.matchName,
-          league: bet.league,
-          date: bet.date,
-          type: bet.sideB.market,
-          selection: bet.sideB.selection,
-          status: bet.sideB.status,
-        },
-      ];
-
-      const response = await validateLegsWithGemini(virtualLegs);
-      const results = Array.isArray(response?.results) ? response.results : [];
-      const sources = Array.isArray(response?.sources) ? response.sources : [];
-
-      const updateA = results.find((r) => r.legId === `${bet.id}__A`);
-      const updateB = results.find((r) => r.legId === `${bet.id}__B`);
-
-      const parseStatus = (raw: any, fallback: LegStatus): LegStatus => {
-        const val = String(raw || '').toUpperCase().trim();
-        if (val === 'WON') return LegStatus.WON;
-        if (val === 'LOST') return LegStatus.LOST;
-        if (val === 'VOID') return LegStatus.VOID;
-        if (val === 'PENDING') return LegStatus.PENDING;
-        return fallback;
-      };
-
-      const nextStatusA = updateA ? parseStatus(updateA.status, bet.sideA.status) : bet.sideA.status;
-      const nextStatusB = updateB ? parseStatus(updateB.status, bet.sideB.status) : bet.sideB.status;
-
-      const nextBetStatus = calculateVersusStatus(nextStatusA, nextStatusB);
-
-      onUpdate({
-        ...bet,
-        sideA: {
-          ...bet.sideA,
-          status: nextStatusA,
-          resultScore: updateA?.score || bet.sideA.resultScore,
-          notes: cleanNotes((updateA as any)?.reason || bet.sideA.notes),
-        },
-        sideB: {
-          ...bet.sideB,
-          status: nextStatusB,
-          resultScore: updateB?.score || bet.sideB.resultScore,
-          notes: cleanNotes((updateB as any)?.reason || bet.sideB.notes),
-        },
-        status: nextBetStatus,
-        settledAt: nextBetStatus !== VersusBetStatus.PENDING ? Date.now() : undefined,
-        groundingUrls: Array.from(new Set([...(bet.groundingUrls || []), ...sources])),
-      });
-    } catch (error: any) {
-      const msg = String(error?.message || error);
-      if (msg.includes('invalid') || msg.includes('API_KEY_INVALID')) {
-        setErrorMessage('Gemini API key is invalid or incomplete. Please verify your GEMINI_API_KEY.');
-      } else if (msg.includes('leaked') || msg.includes('PERMISSION_DENIED') || msg.includes('403')) {
-        setErrorMessage('API key reported as leaked by Google. Settle manually or update GEMINI_API_KEY.');
-      } else if (msg.includes('configured') || msg.includes('missing') || msg.includes('API key')) {
-        setErrorMessage('Gemini API key is not configured. Please settle manually using the Gavel icon.');
-      } else if (msg.includes('429') || msg.includes('quota') || msg.includes('exhausted') || msg.includes('LIMIT')) {
-        setErrorMessage('Gemini API rate limit reached (429). Please wait or settle manually with the Gavel icon.');
-      } else {
-        setErrorMessage('Verification failed. Please check connection or settle manually with the Gavel icon.');
-      }
-    } finally {
-      setChecking(false);
     }
   };
 
@@ -341,21 +250,6 @@ const VersusBetCard: React.FC<VersusBetCardProps> = ({
               >
                 <Gavel size={16} />
               </button>
-              {bet.status === VersusBetStatus.PENDING && (
-                <button
-                  type="button"
-                  onClick={handleAICheck}
-                  disabled={checking}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold uppercase tracking-wide transition-all ${
-                    checking
-                      ? 'bg-inputBg text-textMuted'
-                      : 'bg-red-500/15 text-red-600 dark:text-red-400 hover:bg-red-500/25'
-                  }`}
-                >
-                  <RefreshCw size={13} className={checking ? 'animate-spin' : ''} />
-                  {checking ? 'Checking...' : 'Check'}
-                </button>
-              )}
               {bet.status === VersusBetStatus.PENDING && onEdit && (
                 <button
                   type="button"
@@ -388,22 +282,6 @@ const VersusBetCard: React.FC<VersusBetCardProps> = ({
           )}
         </div>
       </div>
-
-      {errorMessage && (
-        <div className="mx-4 mt-3 p-3 rounded-lg border border-danger/30 bg-danger/5 text-xs text-textMain flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <AlertTriangle size={14} className="text-danger shrink-0" />
-            <span>{errorMessage}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setErrorMessage(null)}
-            className="text-textMuted hover:text-textMain shrink-0"
-          >
-            <X size={14} />
-          </button>
-        </div>
-      )}
 
       {/* Side-by-Side Duel Body */}
       <div className="p-4 sm:p-5 bg-background/30 space-y-3">
