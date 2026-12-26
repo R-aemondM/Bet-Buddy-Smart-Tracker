@@ -227,14 +227,6 @@ export const VersusDashboard: React.FC<VersusDashboardProps> = ({
               <div className="text-3xl font-bold font-mono tabular-nums text-textMain">
                 {headToHead.winsA} <span className="text-red-500/60 text-xl">-</span> {headToHead.winsB}
               </div>
-              <div className="text-xs text-textMuted">
-                {headToHead.pushes > 0 ? `${headToHead.pushes} Push · ` : ''}
-                {headToHead.netA === 0
-                  ? 'All square'
-                  : headToHead.netA > 0
-                  ? `${effectiveA.name} ahead by ${symbol}${headToHead.netA.toFixed(2)}`
-                  : `${effectiveB.name} ahead by ${symbol}${Math.abs(headToHead.netA).toFixed(2)}`}
-              </div>
             </div>
 
             {/* Player B Box */}

@@ -11,6 +11,7 @@ interface StatsCardProps {
   color?: string;
   currency?: Currency;
   isMoney?: boolean;
+  hideIcon?: boolean;
 }
 
 export const StatsCard: React.FC<StatsCardProps> = ({ 
@@ -19,7 +20,8 @@ export const StatsCard: React.FC<StatsCardProps> = ({
   icon: Icon, 
   color = "text-primary", 
   currency = 'ZAR',
-  isMoney = false
+  isMoney = false,
+  hideIcon = false
 }) => {
   const displayValue = isMoney 
     ? `${CURRENCY_SYMBOLS[currency]}${value}` 
@@ -29,9 +31,11 @@ export const StatsCard: React.FC<StatsCardProps> = ({
     <div className="bg-surface rounded-xl p-6 shadow-lg border border-borderBase transition-colors">
       <div className="flex items-center justify-between mb-4">
         <h3 className="text-textMuted text-sm font-medium uppercase tracking-wider">{title}</h3>
-        <div className={`p-2 rounded-lg bg-inputBg ${color}`}>
-          <Icon size={20} />
-        </div>
+        {!hideIcon && (
+          <div className={`p-2 rounded-lg bg-inputBg ${color}`}>
+            <Icon size={20} />
+          </div>
+        )}
       </div>
       <div className="flex items-end space-x-2">
         <span className="text-2xl font-bold text-textMain">{displayValue}</span>
