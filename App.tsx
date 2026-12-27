@@ -1436,10 +1436,6 @@ const App: React.FC = () => {
               onCreateRoom={handleCreateRoom}
               onJoinRoom={handleJoinRoom}
               onSelectRoom={(id) => setActiveRoomId(id)}
-              onSyncResults={handleSyncOfficialResults}
-              isSyncingResults={isSyncingResults}
-              isAdmin={isAdmin}
-              onOpenAdminScores={() => setShowAdminScores(true)}
             />
 
             {activeTab === 'dashboard' && (
