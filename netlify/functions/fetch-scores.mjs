@@ -1,25 +1,29 @@
 /**
- * Netlify Serverless Function: Fetch official finished football scores
- * from football-data.org v4 using a private server-side API key.
+ * Netlify Serverless Function: Fetch official football fixtures & scores
+ * from football-data.org v4 (12 top competitions on free tier) using a
+ * private server-side API key.
  *
  * Environment variable required on Netlify:
  *   FOOTBALL_DATA_API_KEY=<your free token from football-data.org>
  *
- * Endpoint:
- *   GET /api/fetch-scores?dateFrom=YYYY-MM-DD&dateTo=YYYY-MM-DD
- *   (or GET /.netlify/functions/fetch-scores?dateFrom=...&dateTo=...)
+ * Endpoints:
+ *   GET /api/fetch-scores?mode=results&dateFrom=YYYY-MM-DD&dateTo=YYYY-MM-DD
+ *   GET /api/fetch-scores?mode=fixtures&dateFrom=YYYY-MM-DD&dateTo=YYYY-MM-DD
+ *   GET /api/fetch-scores?mode=all&dateFrom=YYYY-MM-DD&dateTo=YYYY-MM-DD
+ *   (also works at /.netlify/functions/fetch-scores)
  */
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const COMP_RE = /^[A-Z0-9,]{2,40}$/;
 
+// All 12 competitions included in football-data.org free tier
 const LEAGUE_CODE_MAP = {
-  PL: 'EPL',
+  PL: 'Premier League',
   PD: 'La Liga',
   BL1: 'Bundesliga',
   SA: 'Serie A',
   FL1: 'Ligue 1',
-  CL: 'UCL',
+  CL: 'Champions League',
   DED: 'Eredivisie',
   ELC: 'Championship',
   PPL: 'Primeira Liga',
@@ -49,10 +53,21 @@ const buildJsonResponse = (statusCode, body, cacheSeconds = 0) => ({
 
 const toIsoDate = (dateObj) => dateObj.toISOString().split('T')[0];
 
-const normalizeRange = (rawFrom, rawTo) => {
+const normalizeRange = (rawFrom, rawTo, mode) => {
   const now = new Date();
-  const defaultTo = toIsoDate(now);
-  const defaultFrom = toIsoDate(new Date(now.getTime() - 5 * 86400 * 1000));
+  let defaultFrom;
+  let defaultTo;
+
+  if (mode === 'fixtures') {
+    defaultFrom = toIsoDate(now);
+    defaultTo = toIsoDate(new Date(now.getTime() + 9 * 86400 * 1000));
+  } else if (mode === 'all') {
+    defaultFrom = toIsoDate(new Date(now.getTime() - 3 * 86400 * 1000));
+    defaultTo = toIsoDate(new Date(now.getTime() + 6 * 86400 * 1000));
+  } else {
+    defaultFrom = toIsoDate(new Date(now.getTime() - 5 * 86400 * 1000));
+    defaultTo = toIsoDate(now);
+  }
 
   const dateFrom = rawFrom && DATE_RE.test(rawFrom) ? rawFrom : defaultFrom;
   const dateTo = rawTo && DATE_RE.test(rawTo) ? rawTo : defaultTo;
@@ -74,7 +89,7 @@ const normalizeRange = (rawFrom, rawTo) => {
   return { dateFrom, dateTo };
 };
 
-const buildMatchId = (matchName, date) => {
+const buildFallbackMatchId = (matchName, date) => {
   const safeName = String(matchName || 'match')
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
@@ -84,6 +99,104 @@ const buildMatchId = (matchName, date) => {
     .slice(0, 60);
   const safeDate = String(date || '').replace(/[^0-9-]/g, '').slice(0, 12);
   return `${safeDate}_${safeName || 'match'}`.slice(0, 120);
+};
+
+const buildOfficialMatchId = (rawMatch, matchName, matchDate) => {
+  const numId = rawMatch?.id;
+  if (typeof numId === 'number' && Number.isFinite(numId) && numId > 0) {
+    return `fd_${Math.floor(numId)}`;
+  }
+  return buildFallbackMatchId(matchName, matchDate);
+};
+
+const extractTeamsAndLeague = (m, fallbackDate) => {
+  const homeTeam = String(m.homeTeam?.shortName || m.homeTeam?.name || '').trim();
+  const awayTeam = String(m.awayTeam?.shortName || m.awayTeam?.name || '').trim();
+  const fullHomeName = String(m.homeTeam?.name || homeTeam).trim();
+  const fullAwayName = String(m.awayTeam?.name || awayTeam).trim();
+  const matchDate = String(m.utcDate || '').slice(0, 10) || fallbackDate;
+  const compCode = String(m.competition?.code || '').toUpperCase();
+  const league =
+    LEAGUE_CODE_MAP[compCode] ||
+    String(m.competition?.name || '').slice(0, 60) ||
+    undefined;
+  const matchName = `${homeTeam || fullHomeName} vs ${awayTeam || fullAwayName}`.slice(0, 100);
+  const id = buildOfficialMatchId(m, matchName, matchDate);
+
+  return {
+    id,
+    externalId: typeof m.id === 'number' ? m.id : undefined,
+    matchName,
+    homeTeam: (homeTeam || fullHomeName).slice(0, 60),
+    awayTeam: (awayTeam || fullAwayName).slice(0, 60),
+    date: matchDate,
+    utcDate: String(m.utcDate || ''),
+    compCode,
+    league,
+  };
+};
+
+const mapResultRecord = (m, fallbackDate) => {
+  if (!m || !['FINISHED', 'POSTPONED', 'CANCELLED'].includes(m.status)) return null;
+  const isVoid = m.status === 'POSTPONED' || m.status === 'CANCELLED';
+  const base = extractTeamsAndLeague(m, fallbackDate);
+
+  if (!base.homeTeam || !base.awayTeam) return null;
+
+  const ftHome = m.score?.fullTime?.home;
+  const ftAway = m.score?.fullTime?.away;
+  const htHome = m.score?.halfTime?.home;
+  const htAway = m.score?.halfTime?.away;
+
+  if (!isVoid && (typeof ftHome !== 'number' || typeof ftAway !== 'number')) {
+    return null;
+  }
+
+  const result = {
+    id: base.id,
+    fixtureId: base.id,
+    matchName: base.matchName,
+    homeTeam: base.homeTeam,
+    awayTeam: base.awayTeam,
+    date: base.date,
+    status: isVoid ? 'VOID' : 'FT',
+    homeGoals: isVoid ? 0 : Math.max(0, Math.min(50, ftHome)),
+    awayGoals: isVoid ? 0 : Math.max(0, Math.min(50, ftAway)),
+    notes: isVoid ? `Marked ${m.status.toLowerCase()} by football-data.org.` : undefined,
+  };
+
+  if (base.league) result.league = base.league;
+  if (!isVoid && typeof htHome === 'number' && typeof htAway === 'number') {
+    result.htHomeGoals = Math.max(0, Math.min(50, htHome));
+    result.htAwayGoals = Math.max(0, Math.min(50, htAway));
+  }
+  return result;
+};
+
+const mapFixtureRecord = (m, fallbackDate) => {
+  if (!m || !['SCHEDULED', 'TIMED', 'IN_PLAY', 'PAUSED'].includes(m.status)) return null;
+  const base = extractTeamsAndLeague(m, fallbackDate);
+  if (!base.homeTeam || !base.awayTeam) return null;
+
+  const fixture = {
+    id: base.id,
+    matchName: base.matchName,
+    homeTeam: base.homeTeam,
+    awayTeam: base.awayTeam,
+    date: base.date,
+    kickoffIso: base.utcDate,
+    compCode: base.compCode,
+    status: m.status,
+  };
+  if (base.league) fixture.league = base.league;
+
+  const liveHome = m.score?.fullTime?.home;
+  const liveAway = m.score?.fullTime?.away;
+  if (typeof liveHome === 'number' && typeof liveAway === 'number') {
+    fixture.homeGoals = Math.max(0, Math.min(50, liveHome));
+    fixture.awayGoals = Math.max(0, Math.min(50, liveAway));
+  }
+  return fixture;
 };
 
 export const handler = async (event) => {
@@ -105,7 +218,10 @@ export const handler = async (event) => {
   }
 
   const params = event.queryStringParameters || {};
-  const { dateFrom, dateTo } = normalizeRange(params.dateFrom, params.dateTo);
+  const rawMode = String(params.mode || 'results').toLowerCase();
+  const mode = rawMode === 'fixtures' || rawMode === 'all' ? rawMode : 'results';
+
+  const { dateFrom, dateTo } = normalizeRange(params.dateFrom, params.dateTo, mode);
   const competitions =
     params.competitions && COMP_RE.test(params.competitions.toUpperCase())
       ? params.competitions.toUpperCase()
@@ -150,64 +266,36 @@ export const handler = async (event) => {
     const data = await res.json();
     const rawMatches = Array.isArray(data?.matches) ? data.matches : [];
 
-    const matches = rawMatches
-      .filter((m) => m && ['FINISHED', 'POSTPONED', 'CANCELLED'].includes(m.status))
-      .map((m) => {
-        const isVoid = m.status === 'POSTPONED' || m.status === 'CANCELLED';
-        const homeTeam = String(m.homeTeam?.shortName || m.homeTeam?.name || '').trim();
-        const awayTeam = String(m.awayTeam?.shortName || m.awayTeam?.name || '').trim();
-        const fullHomeName = String(m.homeTeam?.name || homeTeam).trim();
-        const fullAwayName = String(m.awayTeam?.name || awayTeam).trim();
-        const matchDate = String(m.utcDate || '').slice(0, 10) || dateTo;
-        const compCode = String(m.competition?.code || '');
-        const league = LEAGUE_CODE_MAP[compCode] || String(m.competition?.name || '').slice(0, 60) || undefined;
-        const matchName = `${homeTeam || fullHomeName} vs ${awayTeam || fullAwayName}`.slice(0, 100);
-
-        const ftHome = m.score?.fullTime?.home;
-        const ftAway = m.score?.fullTime?.away;
-        const htHome = m.score?.halfTime?.home;
-        const htAway = m.score?.halfTime?.away;
-
-        // Skip finished entries missing numeric FT score
-        if (!isVoid && (typeof ftHome !== 'number' || typeof ftAway !== 'number')) {
-          return null;
-        }
-
-        const result = {
-          id: buildMatchId(matchName, matchDate),
-          matchName,
-          homeTeam: (homeTeam || fullHomeName).slice(0, 60),
-          awayTeam: (awayTeam || fullAwayName).slice(0, 60),
-          date: matchDate,
-          status: isVoid ? 'VOID' : 'FT',
-          homeGoals: isVoid ? 0 : Math.max(0, Math.min(50, ftHome)),
-          awayGoals: isVoid ? 0 : Math.max(0, Math.min(50, ftAway)),
-          notes: isVoid ? `Marked ${m.status.toLowerCase()} by football-data.org.` : undefined,
-        };
-
-        if (league) result.league = league;
-        if (!isVoid && typeof htHome === 'number' && typeof htAway === 'number') {
-          result.htHomeGoals = Math.max(0, Math.min(50, htHome));
-          result.htAwayGoals = Math.max(0, Math.min(50, htAway));
-        }
-
-        return result;
-      })
+    const results = rawMatches
+      .map((m) => mapResultRecord(m, dateTo))
       .filter(Boolean);
 
-    // Cache on Netlify CDN for 5 minutes to protect free 10 req/min API quota
+    const fixtures = rawMatches
+      .map((m) => mapFixtureRecord(m, dateFrom))
+      .filter(Boolean)
+      .sort((a, b) => a.kickoffIso.localeCompare(b.kickoffIso));
+
+    const cacheSeconds = mode === 'fixtures' ? 1800 : 300;
+    const leagues = Object.entries(LEAGUE_CODE_MAP).map(([code, name]) => ({ code, name }));
+
     return buildJsonResponse(
       200,
       {
-        matches,
-        count: matches.length,
+        mode,
+        matches: mode === 'fixtures' ? fixtures : results,
+        results,
+        fixtures,
+        count: mode === 'fixtures' ? fixtures.length : results.length,
+        fixtureCount: fixtures.length,
+        resultCount: results.length,
+        leagues,
         range: { dateFrom, dateTo },
         fetchedAt: new Date().toISOString(),
         source: 'football-data.org',
       },
-      300
+      cacheSeconds
     );
-  } catch (err) {
+  } catch {
     return buildJsonResponse(502, {
       code: 'NETWORK_ERROR',
       error: 'Could not reach football-data.org. Try again or use Admin Score Entry.',

@@ -2,6 +2,7 @@ import { BetType, Leg, LegStatus, Slip, SlipStatus, VersusBet, VersusBetStatus, 
 
 export interface MatchResult {
   id: string;
+  fixtureId?: string; // Exact official ID e.g. "fd_521942"
   matchName: string;
   homeTeam: string;
   awayTeam: string;
@@ -546,7 +547,13 @@ export const applyMatchResultsToSlips = (
     let slipChanged = false;
     const newLegs = slip.legs.map((leg) => {
       if (leg.status !== LegStatus.PENDING) return leg;
-      const matched = results.find((r) => r.published && doesFixtureMatchResult(leg.matchName, leg.date, r));
+      const matched = results.find((r) => {
+        if (!r.published) return false;
+        if (leg.fixtureId && (r.id === leg.fixtureId || r.fixtureId === leg.fixtureId)) {
+          return true;
+        }
+        return doesFixtureMatchResult(leg.matchName, leg.date, r);
+      });
       if (!matched) return leg;
 
       const graded = gradeMarketSelection(leg.type, leg.selection, matched);
@@ -554,11 +561,12 @@ export const applyMatchResultsToSlips = (
 
       slipChanged = true;
       gradedLegCount += 1;
+      const sourceLabel = matched.id.startsWith('fd_') ? 'Official API' : 'Admin result';
       return {
         ...leg,
         status: graded.status,
         resultScore: graded.score,
-        notes: `${graded.reason} (Admin result)`,
+        notes: `${graded.reason} (${sourceLabel})`,
       };
     });
 
@@ -583,9 +591,16 @@ export const applyMatchResultsToVersusBets = (
 
   const updatedBets = bets.map((bet) => {
     if (bet.status !== VersusBetStatus.PENDING) return bet;
-    const matched = results.find((r) => r.published && doesFixtureMatchResult(bet.matchName, bet.date, r));
+    const matched = results.find((r) => {
+      if (!r.published) return false;
+      if (bet.fixtureId && (r.id === bet.fixtureId || r.fixtureId === bet.fixtureId)) {
+        return true;
+      }
+      return doesFixtureMatchResult(bet.matchName, bet.date, r);
+    });
     if (!matched) return bet;
 
+    const sourceLabel = matched.id.startsWith('fd_') ? 'Official API' : 'Admin result';
     let sideA = bet.sideA;
     let sideB = bet.sideB;
     let changed = false;
@@ -593,7 +608,7 @@ export const applyMatchResultsToVersusBets = (
     if (sideA.status === LegStatus.PENDING) {
       const gA = gradeMarketSelection(sideA.market, sideA.selection, matched);
       if (gA) {
-        sideA = { ...sideA, status: gA.status, resultScore: gA.score, notes: `${gA.reason} (Admin result)` };
+        sideA = { ...sideA, status: gA.status, resultScore: gA.score, notes: `${gA.reason} (${sourceLabel})` };
         changed = true;
         gradedSideCount += 1;
       }
@@ -601,7 +616,7 @@ export const applyMatchResultsToVersusBets = (
     if (sideB.status === LegStatus.PENDING) {
       const gB = gradeMarketSelection(sideB.market, sideB.selection, matched);
       if (gB) {
-        sideB = { ...sideB, status: gB.status, resultScore: gB.score, notes: `${gB.reason} (Admin result)` };
+        sideB = { ...sideB, status: gB.status, resultScore: gB.score, notes: `${gB.reason} (${sourceLabel})` };
         changed = true;
         gradedSideCount += 1;
       }

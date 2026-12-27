@@ -14,7 +14,9 @@ import {
 import {
   computeScoreFetchRange,
   fetchOfficialScoresFromApi,
+  markAutoScoreCheckDone,
   matchApiResultsToFixtures,
+  shouldRunAutoScoreCheck,
 } from './services/scoresApiService';
 import {
   RoomLink,
@@ -833,40 +835,44 @@ const App: React.FC = () => {
     }
   };
 
-  const handleAutoFetchScores = async () => {
+  const handleAutoFetchScores = async (silent = false) => {
     if (isSyncingResults) return;
-    setIsSyncingResults(true);
+    if (!silent) setIsSyncingResults(true);
     try {
-      const pendingFixtures: Array<{ matchName: string; date: string }> = [];
+      const pendingFixtures: Array<{ fixtureId?: string; matchName: string; date: string }> = [];
       slips
         .filter(s => s.status === SlipStatus.PENDING)
         .forEach(s =>
           s.legs
             .filter(l => l.status === LegStatus.PENDING)
-            .forEach(l => pendingFixtures.push({ matchName: l.matchName, date: l.date }))
+            .forEach(l => pendingFixtures.push({ fixtureId: l.fixtureId, matchName: l.matchName, date: l.date }))
         );
       effectiveVersusBets
         .filter(b => b.status === VersusBetStatus.PENDING)
-        .forEach(b => pendingFixtures.push({ matchName: b.matchName, date: b.date }));
+        .forEach(b => pendingFixtures.push({ fixtureId: b.fixtureId, matchName: b.matchName, date: b.date }));
 
       if (pendingFixtures.length === 0) {
-        showToast('No pending fixtures to check right now.');
+        if (!silent) showToast('No pending fixtures to check right now.');
         return;
       }
 
       const range = computeScoreFetchRange(pendingFixtures.map(f => f.date));
-      const apiRes = await fetchOfficialScoresFromApi(range);
+      const apiRes = await fetchOfficialScoresFromApi({ mode: 'results', ...range });
+      markAutoScoreCheckDone();
       const matched = matchApiResultsToFixtures(apiRes.matches, pendingFixtures);
 
       if (matched.length === 0) {
-        showToast(
-          `Checked ${apiRes.count} finished game${apiRes.count === 1 ? '' : 's'} (${range.dateFrom} to ${range.dateTo}) — no pending matches finished yet. Use Scores as backup for smaller leagues.`
-        );
+        if (!silent) {
+          showToast(
+            `Checked ${apiRes.count} finished game${apiRes.count === 1 ? '' : 's'} (${range.dateFrom} to ${range.dateTo}) — no pending matches finished yet. Use Scores as backup for smaller leagues.`
+          );
+        }
         return;
       }
 
       const readyResults: MatchResult[] = matched.map(m => ({
         ...m,
+        fixtureId: m.fixtureId || m.id,
         published: true,
         enteredBy: user?.uid || 'football-data.org',
         updatedAtMs: Date.now(),
@@ -876,7 +882,7 @@ const App: React.FC = () => {
       if (isAdmin && user) {
         for (const m of matched) {
           const existsAlready = matchResults.some(r => r.id === m.id);
-          await publishMatchResult({ ...m, published: true }, user.uid, existsAlready).catch(() => {});
+          await publishMatchResult({ ...m, fixtureId: m.fixtureId || m.id, published: true }, user.uid, existsAlready).catch(() => {});
         }
         setMatchResults(prev => {
           const ids = new Set(readyResults.map(r => r.id));
@@ -886,20 +892,47 @@ const App: React.FC = () => {
 
       const counts = await applyResultsList([...readyResults, ...matchResults]);
       if (counts.soloGraded === 0 && counts.versusGraded === 0) {
-        showToast(
-          `Matched ${matched.length} official score${matched.length === 1 ? '' : 's'} — any corners/cards/special picks can be entered in Scores.`
-        );
+        if (!silent) {
+          showToast(
+            `Matched ${matched.length} official score${matched.length === 1 ? '' : 's'} — any corners/cards/special picks can be entered in Scores.`
+          );
+        }
       } else {
         showToast(
           `Auto-graded ${counts.soloGraded} solo leg${counts.soloGraded === 1 ? '' : 's'} & ${counts.versusGraded} versus pick${counts.versusGraded === 1 ? '' : 's'} from football-data.org${isAdmin ? ' (published for everyone)' : ''}!`
         );
       }
     } catch (err: any) {
-      showToast(err?.message || 'Auto-Fetch failed. Try Admin Score Entry as backup.');
+      if (!silent) {
+        showToast(err?.message || 'Auto-Fetch failed. Try Admin Score Entry as backup.');
+      }
     } finally {
-      setIsSyncingResults(false);
+      if (!silent) setIsSyncingResults(false);
     }
   };
+
+  // Quietly auto-check due pending fixtures once every 15 minutes when live on Netlify
+  const autoCheckTriggeredRef = React.useRef(false);
+  useEffect(() => {
+    if (autoCheckTriggeredRef.current) return;
+    if (!shouldRunAutoScoreCheck()) return;
+
+    const todayStr = new Date().toISOString().split('T')[0];
+    const hasDueSolo = slips.some(
+      s => s.status === SlipStatus.PENDING && s.legs.some(l => l.status === LegStatus.PENDING && l.date <= todayStr)
+    );
+    const hasDueVersus = effectiveVersusBets.some(
+      b => b.status === VersusBetStatus.PENDING && b.date <= todayStr
+    );
+    if (!hasDueSolo && !hasDueVersus) return;
+
+    autoCheckTriggeredRef.current = true;
+    const timer = setTimeout(() => {
+      handleAutoFetchScores(true);
+    }, 2500);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [slips.length, effectiveVersusBets.length, isAdmin, user?.uid]);
 
   const handleAdminPublishResult = async (
     result: Omit<MatchResult, 'enteredBy' | 'updatedAtMs'>,
@@ -1333,7 +1366,7 @@ const App: React.FC = () => {
                     {slips.some(s => s.status === SlipStatus.PENDING) && (
                       <button
                         type="button"
-                        onClick={handleAutoFetchScores}
+                        onClick={() => handleAutoFetchScores(false)}
                         disabled={isSyncingResults}
                         className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-primary text-white hover:bg-blue-600 disabled:opacity-50 transition-all shadow-sm"
                         title="Automatically fetch finished FT/HT scores from football-data.org (zero AI)"
@@ -1432,7 +1465,7 @@ const App: React.FC = () => {
                     {effectiveVersusBets.some(b => b.status === VersusBetStatus.PENDING) && (
                       <button
                         type="button"
-                        onClick={handleAutoFetchScores}
+                        onClick={() => handleAutoFetchScores(false)}
                         disabled={isSyncingResults}
                         className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-gradient-to-r from-red-600 to-orange-500 text-white hover:from-red-500 hover:to-orange-400 disabled:opacity-50 transition-all shadow-sm"
                         title="Automatically fetch finished FT/HT scores from football-data.org (zero AI)"

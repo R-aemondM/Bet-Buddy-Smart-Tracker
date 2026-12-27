@@ -68,6 +68,7 @@ export const CURRENCY_SYMBOLS: Record<Currency, string> = {
 
 export interface Leg {
   id: string;
+  fixtureId?: string; // Exact official ID e.g. "fd_521942"
   matchName: string; // e.g., "Arsenal vs Liverpool"
   league?: string; // e.g. "Premier League"
   date: string; // YYYY-MM-DD
@@ -199,6 +200,7 @@ export interface VersusBetSide {
 export interface VersusBet {
   id: string;
   createdAt: number;
+  fixtureId?: string; // Exact official ID e.g. "fd_521942"
   matchName: string;
   league?: string;
   date: string; // YYYY-MM-DD

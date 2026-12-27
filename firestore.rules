@@ -153,11 +153,12 @@ service cloud.firestore {
 
     function isValidOnlineVersusBet(data, roomId, betId) {
       return data.keys().hasAll(['id', 'roomId', 'createdBy', 'createdAtMs', 'matchName', 'date', 'sideA', 'sideB', 'status', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['id', 'roomId', 'createdBy', 'createdAtMs', 'matchName', 'league', 'date', 'sideA', 'sideB', 'status', 'settledAtMs', 'groundingUrls', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'roomId', 'createdBy', 'createdAtMs', 'fixtureId', 'matchName', 'league', 'date', 'sideA', 'sideB', 'status', 'settledAtMs', 'groundingUrls', 'createdAt', 'updatedAt']) &&
         data.id == betId && isValidId(data.id) &&
         data.roomId == roomId && isValidRoomCode(data.roomId) &&
         isValidId(data.createdBy) &&
         data.createdAtMs is number && data.createdAtMs > 0 &&
+        isOptionalString(data, 'fixtureId', 64) &&
         data.matchName is string && data.matchName.size() >= 2 && data.matchName.size() <= 100 &&
         isOptionalString(data, 'league', 60) &&
         data.date is string && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$') &&
@@ -176,8 +177,9 @@ service cloud.firestore {
 
     function isValidMatchResult(data, matchId) {
       return data.keys().hasAll(['id', 'matchName', 'homeTeam', 'awayTeam', 'date', 'status', 'homeGoals', 'awayGoals', 'published', 'enteredBy', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['id', 'matchName', 'homeTeam', 'awayTeam', 'league', 'date', 'status', 'homeGoals', 'awayGoals', 'htHomeGoals', 'htAwayGoals', 'homeCorners', 'awayCorners', 'homeCards', 'awayCards', 'redCard', 'firstTeamToScore', 'notes', 'published', 'enteredBy', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'fixtureId', 'matchName', 'homeTeam', 'awayTeam', 'league', 'date', 'status', 'homeGoals', 'awayGoals', 'htHomeGoals', 'htAwayGoals', 'homeCorners', 'awayCorners', 'homeCards', 'awayCards', 'redCard', 'firstTeamToScore', 'notes', 'published', 'enteredBy', 'createdAt', 'updatedAt']) &&
         data.id == matchId && isValidId(data.id) &&
+        isOptionalString(data, 'fixtureId', 64) &&
         data.matchName is string && data.matchName.size() >= 2 && data.matchName.size() <= 100 &&
         data.homeTeam is string && data.homeTeam.size() >= 1 && data.homeTeam.size() <= 60 &&
         data.awayTeam is string && data.awayTeam.size() >= 1 && data.awayTeam.size() <= 60 &&
@@ -329,10 +331,10 @@ service cloud.firestore {
           (
             // Tier 1: Admin or Room Owner can edit or override even settled duels
             ((isAdmin() || isRoomOwner(roomId)) &&
-              incoming().diff(existing()).affectedKeys().hasOnly(['matchName', 'league', 'date', 'sideA', 'sideB', 'status', 'settledAtMs', 'groundingUrls', 'updatedAt'])) ||
+              incoming().diff(existing()).affectedKeys().hasOnly(['fixtureId', 'matchName', 'league', 'date', 'sideA', 'sideB', 'status', 'settledAtMs', 'groundingUrls', 'updatedAt'])) ||
             // Tier 2: Room members can edit or settle ONLY while duel is PENDING (terminal state locking)
             (isRoomMember(roomId) && existing().status == 'PENDING' &&
-              incoming().diff(existing()).affectedKeys().hasOnly(['matchName', 'league', 'date', 'sideA', 'sideB', 'status', 'settledAtMs', 'groundingUrls', 'updatedAt']))
+              incoming().diff(existing()).affectedKeys().hasOnly(['fixtureId', 'matchName', 'league', 'date', 'sideA', 'sideB', 'status', 'settledAtMs', 'groundingUrls', 'updatedAt']))
           );
         allow delete: if isVerified() && isValidRoomCode(roomId) && isValidId(betId) &&
           (isAdmin() || isRoomOwner(roomId) || (existing().createdBy == request.auth.uid && existing().status == 'PENDING'));
@@ -352,7 +354,7 @@ service cloud.firestore {
         incoming().id == existing().id &&
         incoming().enteredBy == existing().enteredBy &&
         incoming().createdAt == existing().createdAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['matchName', 'homeTeam', 'awayTeam', 'league', 'date', 'status', 'homeGoals', 'awayGoals', 'htHomeGoals', 'htAwayGoals', 'homeCorners', 'awayCorners', 'homeCards', 'awayCards', 'redCard', 'firstTeamToScore', 'notes', 'published', 'updatedAt']);
+        incoming().diff(existing()).affectedKeys().hasOnly(['fixtureId', 'matchName', 'homeTeam', 'awayTeam', 'league', 'date', 'status', 'homeGoals', 'awayGoals', 'htHomeGoals', 'htAwayGoals', 'homeCorners', 'awayCorners', 'homeCards', 'awayCards', 'redCard', 'firstTeamToScore', 'notes', 'published', 'updatedAt']);
       allow delete: if isAdmin() && isValidId(matchId);
     }
   }

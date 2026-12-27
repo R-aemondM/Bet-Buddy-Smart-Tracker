@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { Swords, Save, X, UserPlus, Scale, Coins, AlertCircle } from 'lucide-react';
+import { Swords, Save, X, UserPlus, Scale, Coins, AlertCircle, Calendar, Link2 } from 'lucide-react';
+import { FixturePickerModal } from './FixturePickerModal';
+import { PreloadedFixture } from '../services/scoresApiService';
 import {
   BetType,
   CURRENCY_SYMBOLS,
@@ -50,11 +52,13 @@ export const NewVersusBetForm: React.FC<NewVersusBetFormProps> = ({
     initialData?.sideB.playerId || players[1]?.id || players[0]?.id || ''
   );
 
+  const [fixtureId, setFixtureId] = useState<string | undefined>(initialData?.fixtureId);
   const [matchName, setMatchName] = useState<string>(initialData?.matchName || '');
   const [league, setLeague] = useState<string>(initialData?.league || '');
   const [date, setDate] = useState<string>(
     initialData?.date || new Date().toISOString().split('T')[0]
   );
+  const [showFixturePicker, setShowFixturePicker] = useState(false);
 
   const [sameMarket, setSameMarket] = useState<boolean>(
     initialData ? initialData.sideA.market === initialData.sideB.market : true
@@ -179,6 +183,7 @@ export const NewVersusBetForm: React.FC<NewVersusBetFormProps> = ({
     const bet: VersusBet = {
       id: initialData ? initialData.id : generateId(),
       createdAt: initialData ? initialData.createdAt : Date.now(),
+      fixtureId: fixtureId || undefined,
       matchName: matchName.trim(),
       league: league.trim() || undefined,
       date,
@@ -348,13 +353,32 @@ export const NewVersusBetForm: React.FC<NewVersusBetFormProps> = ({
         <div className="p-4 bg-background rounded-lg border border-borderBase space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
             <div className="md:col-span-5 space-y-1">
-              <label className="text-xs text-textMuted font-bold uppercase">
-                {marketA === BetType.OUTRIGHT ? 'Tournament / Competition' : 'Fixture / Match Name'}
-              </label>
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs text-textMuted font-bold uppercase flex items-center gap-1.5">
+                  {marketA === BetType.OUTRIGHT ? 'Tournament / Competition' : 'Fixture / Match Name'}
+                  {fixtureId && (
+                    <span className="inline-flex items-center gap-1 text-[10px] font-mono text-success normal-case" title={`Linked official ID: ${fixtureId}`}>
+                      <Link2 size={10} /> {fixtureId}
+                    </span>
+                  )}
+                </label>
+                {marketA !== BetType.OUTRIGHT && (
+                  <button
+                    type="button"
+                    onClick={() => setShowFixturePicker(true)}
+                    className="text-[11px] font-bold text-red-500 hover:underline flex items-center gap-1"
+                  >
+                    <Calendar size={11} /> Pick Fixture
+                  </button>
+                )}
+              </div>
               <input
                 type="text"
                 value={matchName}
-                onChange={(e) => setMatchName(e.target.value)}
+                onChange={(e) => {
+                  setMatchName(e.target.value);
+                  if (fixtureId) setFixtureId(undefined);
+                }}
                 placeholder={marketA === BetType.OUTRIGHT ? 'e.g. Premier League 2026/27' : 'e.g. Man City vs Arsenal'}
                 className="w-full bg-inputBg border border-borderBase rounded-lg px-3 py-2 text-textMain text-sm focus:outline-none focus:border-red-500"
               />
@@ -595,6 +619,19 @@ export const NewVersusBetForm: React.FC<NewVersusBetFormProps> = ({
           </button>
         </div>
       </div>
+
+      <FixturePickerModal
+        isOpen={showFixturePicker}
+        accent="red"
+        onSelect={(fx: PreloadedFixture) => {
+          setFixtureId(fx.id);
+          setMatchName(fx.matchName);
+          if (fx.league) setLeague(fx.league);
+          setDate(fx.date);
+          setShowFixturePicker(false);
+        }}
+        onClose={() => setShowFixturePicker(false)}
+      />
     </div>
   );
 };

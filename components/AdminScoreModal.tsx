@@ -41,6 +41,7 @@ interface AdminScoreModalProps {
 
 interface PendingFixtureSuggestion {
   key: string;
+  fixtureId?: string;
   matchName: string;
   league: string;
   date: string;
@@ -59,6 +60,7 @@ export const AdminScoreModal: React.FC<AdminScoreModalProps> = ({
   const today = new Date().toISOString().split('T')[0];
 
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [fixtureId, setFixtureId] = useState<string | undefined>(undefined);
   const [matchName, setMatchName] = useState('');
   const [homeTeam, setHomeTeam] = useState('');
   const [awayTeam, setAwayTeam] = useState('');
@@ -88,15 +90,17 @@ export const AdminScoreModal: React.FC<AdminScoreModalProps> = ({
 
   const pendingFixtures = useMemo<PendingFixtureSuggestion[]>(() => {
     const map = new Map<string, PendingFixtureSuggestion>();
-    const add = (mName: string, lg: string | undefined, dt: string) => {
+    const add = (mName: string, lg: string | undefined, dt: string, fxId?: string) => {
       if (!mName.trim()) return;
-      const key = `${dt}|${mName.trim().toLowerCase()}`;
+      const key = fxId || `${dt}|${mName.trim().toLowerCase()}`;
       const existing = map.get(key);
       if (existing) {
         existing.count += 1;
+        if (!existing.fixtureId && fxId) existing.fixtureId = fxId;
       } else {
         map.set(key, {
           key,
+          fixtureId: fxId,
           matchName: mName.trim(),
           league: lg || '',
           date: dt || today,
@@ -110,12 +114,12 @@ export const AdminScoreModal: React.FC<AdminScoreModalProps> = ({
       .forEach((s) =>
         s.legs
           .filter((l) => l.status === LegStatus.PENDING)
-          .forEach((l) => add(l.matchName, l.league, l.date))
+          .forEach((l) => add(l.matchName, l.league, l.date, l.fixtureId))
       );
 
     versusBets
       .filter((b) => b.status === VersusBetStatus.PENDING)
-      .forEach((b) => add(b.matchName, b.league, b.date));
+      .forEach((b) => add(b.matchName, b.league, b.date, b.fixtureId));
 
     return Array.from(map.values()).sort((a, b) => b.count - a.count || a.date.localeCompare(b.date));
   }, [slips, versusBets, today]);
@@ -124,6 +128,7 @@ export const AdminScoreModal: React.FC<AdminScoreModalProps> = ({
 
   const resetForm = () => {
     setEditingId(null);
+    setFixtureId(undefined);
     setMatchName('');
     setHomeTeam('');
     setAwayTeam('');
@@ -146,6 +151,7 @@ export const AdminScoreModal: React.FC<AdminScoreModalProps> = ({
   const fillFromFixture = (f: PendingFixtureSuggestion) => {
     const parsed = parseFixtureName(f.matchName);
     setEditingId(null);
+    setFixtureId(f.fixtureId);
     setMatchName(f.matchName);
     setHomeTeam(parsed.home);
     setAwayTeam(parsed.away);
@@ -158,6 +164,7 @@ export const AdminScoreModal: React.FC<AdminScoreModalProps> = ({
 
   const loadForEdit = (res: MatchResult) => {
     setEditingId(res.id);
+    setFixtureId(res.fixtureId || (res.id.startsWith('fd_') ? res.id : undefined));
     setMatchName(res.matchName);
     setHomeTeam(res.homeTeam);
     setAwayTeam(res.awayTeam);
@@ -227,6 +234,7 @@ export const AdminScoreModal: React.FC<AdminScoreModalProps> = ({
   const fillFromApiDraft = (draft: ApiMatchDraft) => {
     const existing = results.find((r) => r.id === draft.id);
     setEditingId(existing ? existing.id : null);
+    setFixtureId(draft.fixtureId || draft.id);
     setMatchName(draft.matchName);
     setHomeTeam(draft.homeTeam);
     setAwayTeam(draft.awayTeam);
@@ -291,11 +299,12 @@ export const AdminScoreModal: React.FC<AdminScoreModalProps> = ({
     const hg = Math.max(0, parseInt(homeGoals, 10) || 0);
     const ag = Math.max(0, parseInt(awayGoals, 10) || 0);
 
-    const id = editingId || buildMatchResultId(finalMatchName, date);
+    const id = editingId || fixtureId || buildMatchResultId(finalMatchName, date);
     const existsAlready = editingId !== null || results.some((r) => r.id === id);
 
     const payload: Omit<MatchResult, 'enteredBy' | 'updatedAtMs'> = {
       id,
+      fixtureId: fixtureId || (id.startsWith('fd_') ? id : undefined),
       matchName: finalMatchName,
       homeTeam: finalHome,
       awayTeam: finalAway,
@@ -465,6 +474,7 @@ export const AdminScoreModal: React.FC<AdminScoreModalProps> = ({
                   >
                     {f.matchName}{' '}
                     <span className="text-textMuted font-mono">({f.date.slice(5)})</span>
+                    {f.fixtureId && <span className="text-success ml-1.5 font-mono text-[10px]">● ID</span>}
                   </button>
                 ))}
               </div>

@@ -116,6 +116,7 @@ const serializeSlip = (uid: string, slip: Slip, isCreate: boolean) => {
         selection: sanitizeStr(leg.selection, 100),
         status: leg.status,
       };
+      if (leg.fixtureId) cleaned.fixtureId = sanitizeStr(leg.fixtureId, 64);
       if (leg.league) cleaned.league = sanitizeStr(leg.league, 60);
       if (leg.resultScore) cleaned.resultScore = sanitizeStr(leg.resultScore, 40);
       if (leg.notes) cleaned.notes = sanitizeStr(leg.notes, 300);
@@ -375,6 +376,7 @@ export async function saveOnlineVersusBet(
     status: bet.status,
     updatedAt: serverTimestamp(),
   };
+  if (bet.fixtureId) commonFields.fixtureId = sanitizeStr(bet.fixtureId, 64);
   if (bet.league) commonFields.league = sanitizeStr(bet.league, 60);
   if (typeof bet.settledAt === 'number') commonFields.settledAtMs = bet.settledAt;
   if (Array.isArray(bet.groundingUrls) && bet.groundingUrls.length > 0) {
@@ -426,6 +428,7 @@ export async function fetchPublishedMatchResults(): Promise<MatchResult[]> {
       const updatedTs = d.updatedAt instanceof Timestamp ? d.updatedAt.toMillis() : undefined;
       return {
         id: String(d.id || docSnap.id),
+        fixtureId: typeof d.fixtureId === 'string' ? d.fixtureId : (String(d.id || docSnap.id).startsWith('fd_') ? String(d.id || docSnap.id) : undefined),
         matchName: String(d.matchName),
         homeTeam: String(d.homeTeam),
         awayTeam: String(d.awayTeam),
@@ -475,6 +478,7 @@ export async function publishMatchResult(
     updatedAt: serverTimestamp(),
   };
 
+  if (result.fixtureId) payload.fixtureId = sanitizeStr(result.fixtureId, 64);
   if (result.league) payload.league = sanitizeStr(result.league, 60);
   if (typeof result.htHomeGoals === 'number') payload.htHomeGoals = Math.max(0, Math.min(50, Math.floor(result.htHomeGoals)));
   if (typeof result.htAwayGoals === 'number') payload.htAwayGoals = Math.max(0, Math.min(50, Math.floor(result.htAwayGoals)));

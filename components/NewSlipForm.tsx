@@ -1,7 +1,9 @@
 
 import React, { useState, useEffect } from 'react';
-import { Plus, Trash2, Save, ClipboardPaste, X, Edit3, Folder, Globe, Trophy } from 'lucide-react';
+import { Plus, Trash2, Save, ClipboardPaste, X, Edit3, Folder, Trophy, Calendar, Link2 } from 'lucide-react';
 import { BetType, Leg, LegStatus, Slip, SlipStatus, Currency, CURRENCY_SYMBOLS } from '../types';
+import { FixturePickerModal } from './FixturePickerModal';
+import { PreloadedFixture } from '../services/scoresApiService';
 
 interface NewSlipFormProps {
   initialData?: Slip;
@@ -51,6 +53,7 @@ export const NewSlipForm: React.FC<NewSlipFormProps> = ({ initialData, onSave, o
 
   const [showImport, setShowImport] = useState(false);
   const [importText, setImportText] = useState('');
+  const [pickerLegId, setPickerLegId] = useState<string | null>(null);
 
   const symbol = CURRENCY_SYMBOLS[currency];
   const isEditing = !!initialData;
@@ -107,10 +110,31 @@ export const NewSlipForm: React.FC<NewSlipFormProps> = ({ initialData, onSave, o
     }
   };
 
+  const handleSelectFixture = (fixture: PreloadedFixture) => {
+    if (!pickerLegId) return;
+    setLegs((prev) =>
+      prev.map((l) =>
+        l.id === pickerLegId
+          ? {
+              ...l,
+              fixtureId: fixture.id,
+              matchName: fixture.matchName,
+              league: fixture.league || l.league || '',
+              date: fixture.date,
+            }
+          : l
+      )
+    );
+    setPickerLegId(null);
+  };
+
   const updateLeg = (id: string, field: keyof Leg, value: any) => {
     setLegs(legs.map(l => {
       if (l.id === id) {
         const updated = { ...l, [field]: value };
+        if (field === 'matchName' && l.fixtureId) {
+          updated.fixtureId = undefined;
+        }
         if (field === 'type') {
            if (value === BetType.MATCH_WINNER) updated.selection = 'Home';
            if (value === BetType.FIRST_TEAM_TO_SCORE) updated.selection = 'Home';
@@ -225,6 +249,7 @@ export const NewSlipForm: React.FC<NewSlipFormProps> = ({ initialData, onSave, o
         }
 
         const mUpper = marketRaw.toUpperCase();
+        const selUpper = selection.toUpperCase().trim();
         const { home, away } = parseTeams(matchRaw);
         let type = BetType.MATCH_WINNER;
 
@@ -232,6 +257,18 @@ export const NewSlipForm: React.FC<NewSlipFormProps> = ({ initialData, onSave, o
           type = BetType.FIRST_TEAM_TO_SCORE;
         } else if (mUpper.includes('BOTH TEAMS TO SCORE') || mUpper.includes('BTTS') || mUpper.includes('GG/NG')) {
           type = BetType.BTTS;
+        } else if (
+          mUpper.includes('ODD/EVEN') ||
+          mUpper.includes('ODD / EVEN') ||
+          mUpper.includes('ODD-EVEN') ||
+          mUpper.includes('ODD OR EVEN') ||
+          (mUpper.includes('ODD') && mUpper.includes('EVEN')) ||
+          selUpper === 'ODD' ||
+          selUpper === 'EVEN'
+        ) {
+          type = BetType.ODD_EVEN;
+          if (selUpper.includes('EVEN')) selection = 'Even';
+          else if (selUpper.includes('ODD')) selection = 'Odd';
         } else if (mUpper.includes('TOTAL') || mUpper.includes('OVER/UNDER') || mUpper.includes('GOALS')) {
           if (mUpper.includes('BOOKING') || mUpper.includes('CARD')) type = BetType.BOOKINGS;
           else if (mUpper.includes('CORNER')) type = BetType.TOTAL_CORNERS;
@@ -355,7 +392,23 @@ export const NewSlipForm: React.FC<NewSlipFormProps> = ({ initialData, onSave, o
               <div key={leg.id} className="p-4 bg-background rounded-lg border border-borderBase hover:border-textMuted transition-colors space-y-4">
                 <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
                   <div className="md:col-span-5 space-y-1">
-                    <label className="text-xs text-textMuted font-bold uppercase">Match Name</label>
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-xs text-textMuted font-bold uppercase flex items-center gap-1.5">
+                        Match Name
+                        {leg.fixtureId && (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-mono text-success normal-case" title={`Linked official ID: ${leg.fixtureId}`}>
+                            <Link2 size={10} /> {leg.fixtureId}
+                          </span>
+                        )}
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => setPickerLegId(leg.id)}
+                        className="text-[11px] font-bold text-primary hover:underline flex items-center gap-1"
+                      >
+                        <Calendar size={11} /> Pick Fixture
+                      </button>
+                    </div>
                     <input type="text" value={leg.matchName} onChange={(e) => updateLeg(leg.id, 'matchName', e.target.value)} placeholder="e.g. Man City vs Arsenal" className="w-full bg-inputBg border border-borderBase rounded px-3 py-2 text-textMain text-sm focus:outline-none focus:border-primary" />
                   </div>
                   <div className="md:col-span-3 space-y-1">
@@ -817,6 +870,13 @@ export const NewSlipForm: React.FC<NewSlipFormProps> = ({ initialData, onSave, o
           <button onClick={handleSave} className="px-8 py-3 rounded-lg font-bold bg-primary hover:bg-blue-600 text-white shadow-lg transition-all flex items-center gap-2"><Save size={18} /> Save Bet Slip</button>
         </div>
       </div>
+
+      <FixturePickerModal
+        isOpen={pickerLegId !== null}
+        accent="blue"
+        onSelect={handleSelectFixture}
+        onClose={() => setPickerLegId(null)}
+      />
 
       {showImport && (
         <div className="fixed inset-0 z-[60] bg-background/95 flex items-center justify-center p-6 animate-fade-in">

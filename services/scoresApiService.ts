@@ -2,15 +2,59 @@ import { MatchResult, doesFixtureMatchResult } from './matchGrader';
 
 export type ApiMatchDraft = Omit<MatchResult, 'enteredBy' | 'updatedAtMs' | 'published'>;
 
+export interface PreloadedFixture {
+  id: string; // Exact official ID e.g. "fd_521942"
+  matchName: string;
+  homeTeam: string;
+  awayTeam: string;
+  date: string; // YYYY-MM-DD
+  kickoffIso: string;
+  compCode?: string;
+  league?: string;
+  status: string; // SCHEDULED | TIMED | IN_PLAY | PAUSED
+  homeGoals?: number;
+  awayGoals?: number;
+}
+
+export interface LeagueInfo {
+  code: string;
+  name: string;
+}
+
 export interface FetchScoresResponse {
+  mode?: 'results' | 'fixtures' | 'all';
   matches: ApiMatchDraft[];
+  results?: ApiMatchDraft[];
+  fixtures?: PreloadedFixture[];
   count: number;
+  fixtureCount?: number;
+  resultCount?: number;
+  leagues?: LeagueInfo[];
   range: { dateFrom: string; dateTo: string };
   fetchedAt: string;
   source: string;
 }
 
+export const SUPPORTED_LEAGUES: LeagueInfo[] = [
+  { code: 'PL', name: 'Premier League' },
+  { code: 'CL', name: 'Champions League' },
+  { code: 'PD', name: 'La Liga' },
+  { code: 'BL1', name: 'Bundesliga' },
+  { code: 'SA', name: 'Serie A' },
+  { code: 'FL1', name: 'Ligue 1' },
+  { code: 'ELC', name: 'Championship' },
+  { code: 'DED', name: 'Eredivisie' },
+  { code: 'PPL', name: 'Primeira Liga' },
+  { code: 'BSA', name: 'Brasileirão' },
+  { code: 'EC', name: 'Euros' },
+  { code: 'WC', name: 'World Cup' },
+];
+
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const FIXTURES_CACHE_KEY = 'smartbet_preloaded_fixtures_v1';
+const FIXTURES_CACHE_TTL_MS = 30 * 60 * 1000; // 30 minutes
+const AUTO_CHECK_KEY = 'smartbet_last_auto_score_check_v1';
+export const AUTO_CHECK_COOLDOWN_MS = 15 * 60 * 1000; // 15 minutes
 
 const toIsoDate = (ms: number): string => new Date(ms).toISOString().split('T')[0];
 
@@ -50,11 +94,15 @@ export function computeScoreFetchRange(fixtureDates: string[]): {
  * FOOTBALL_DATA_API_KEY stays private and never hits the browser bundle.
  */
 export async function fetchOfficialScoresFromApi(params?: {
+  mode?: 'results' | 'fixtures' | 'all';
   dateFrom?: string;
   dateTo?: string;
   competitions?: string;
 }): Promise<FetchScoresResponse> {
   const qs = new URLSearchParams();
+  if (params?.mode) {
+    qs.set('mode', params.mode);
+  }
   if (params?.dateFrom && DATE_RE.test(params.dateFrom)) {
     qs.set('dateFrom', params.dateFrom);
   }
@@ -93,7 +141,6 @@ export async function fetchOfficialScoresFromApi(params?: {
       return data as FetchScoresResponse;
     } catch (err: any) {
       if (err?.message && !err.message.includes('Failed to fetch')) {
-        // Explicit server error message (e.g., missing API key, 429 rate limit)
         throw err;
       }
       lastError = err?.message || lastError;
@@ -104,11 +151,84 @@ export async function fetchOfficialScoresFromApi(params?: {
 }
 
 /**
+ * Load cached upcoming fixtures (30-min localStorage TTL) or refresh from football-data.org.
+ */
+export function getCachedPreloadedFixtures(): {
+  fixtures: PreloadedFixture[];
+  fetchedAt: number;
+  isStale: boolean;
+} {
+  try {
+    const raw = localStorage.getItem(FIXTURES_CACHE_KEY);
+    if (!raw) return { fixtures: [], fetchedAt: 0, isStale: true };
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed?.fixtures)) return { fixtures: [], fetchedAt: 0, isStale: true };
+    const fetchedAt = Number(parsed.fetchedAt) || 0;
+    const isStale = Date.now() - fetchedAt > FIXTURES_CACHE_TTL_MS;
+    return { fixtures: parsed.fixtures as PreloadedFixture[], fetchedAt, isStale };
+  } catch {
+    return { fixtures: [], fetchedAt: 0, isStale: true };
+  }
+}
+
+export async function loadUpcomingFixtures(forceRefresh = false): Promise<{
+  fixtures: PreloadedFixture[];
+  fetchedAt: number;
+  fromCache: boolean;
+}> {
+  const cached = getCachedPreloadedFixtures();
+  if (!forceRefresh && cached.fixtures.length > 0 && !cached.isStale) {
+    return { fixtures: cached.fixtures, fetchedAt: cached.fetchedAt, fromCache: true };
+  }
+
+  const nowMs = Date.now();
+  const res = await fetchOfficialScoresFromApi({
+    mode: 'fixtures',
+    dateFrom: toIsoDate(nowMs),
+    dateTo: toIsoDate(nowMs + 9 * 86400 * 1000),
+  });
+
+  const fixtures = Array.isArray(res.fixtures)
+    ? res.fixtures
+    : (res.matches as unknown as PreloadedFixture[]);
+
+  const fetchedAt = Date.now();
+  try {
+    localStorage.setItem(
+      FIXTURES_CACHE_KEY,
+      JSON.stringify({ fixtures, fetchedAt })
+    );
+  } catch {
+    // Ignore storage quota errors
+  }
+
+  return { fixtures, fetchedAt, fromCache: false };
+}
+
+export function shouldRunAutoScoreCheck(): boolean {
+  try {
+    const last = Number(localStorage.getItem(AUTO_CHECK_KEY) || '0');
+    return Date.now() - last > AUTO_CHECK_COOLDOWN_MS;
+  } catch {
+    return true;
+  }
+}
+
+export function markAutoScoreCheckDone(): void {
+  try {
+    localStorage.setItem(AUTO_CHECK_KEY, String(Date.now()));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+/**
  * Filter fetched football-data.org results to those matching any given pending fixtures.
+ * Matches by exact official fixtureId first, falling back to team-name + date matching.
  */
 export function matchApiResultsToFixtures(
   apiMatches: ApiMatchDraft[],
-  fixtures: Array<{ matchName: string; date: string }>
+  fixtures: Array<{ fixtureId?: string; matchName: string; date: string }>
 ): ApiMatchDraft[] {
   const matched: ApiMatchDraft[] = [];
   const seen = new Set<string>();
@@ -119,9 +239,15 @@ export function matchApiResultsToFixtures(
       published: true,
       enteredBy: 'football-data.org',
     };
-    const hitsFixture = fixtures.some((f) =>
-      doesFixtureMatchResult(f.matchName, f.date, asMatchResult)
-    );
+    const hitsFixture = fixtures.some((f) => {
+      if (f.fixtureId && candidate.id && f.fixtureId === candidate.id) {
+        return true;
+      }
+      if (f.fixtureId && candidate.fixtureId && f.fixtureId === candidate.fixtureId) {
+        return true;
+      }
+      return doesFixtureMatchResult(f.matchName, f.date, asMatchResult);
+    });
     if (hitsFixture && !seen.has(candidate.id)) {
       seen.add(candidate.id);
       matched.push(candidate);
