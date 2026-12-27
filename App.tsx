@@ -359,6 +359,7 @@ const App: React.FC = () => {
           return {
             id: String(d.id || docSnap.id),
             createdAt: Number(d.createdAtMs || Date.now()),
+            fixtureId: typeof d.fixtureId === 'string' ? d.fixtureId : undefined,
             matchName: String(d.matchName || ''),
             league: typeof d.league === 'string' ? d.league : undefined,
             date: String(d.date || ''),
@@ -633,25 +634,53 @@ const App: React.FC = () => {
   // ==========================================
   // Versus Mode Handlers (Cloud-aware)
   // ==========================================
-  const handleSaveVersusBet = (savedBet: VersusBet) => {
+  const handleSaveVersusBet = async (savedBet: VersusBet) => {
     if (activeRoom && user) {
       const exists = onlineBets.some(b => b.id === savedBet.id);
-      saveOnlineVersusBet(activeRoom.id, user.uid, savedBet, exists).catch(() => {});
+      try {
+        await saveOnlineVersusBet(activeRoom.id, user.uid, savedBet, exists);
+      } catch (err: any) {
+        showToast(err?.message || 'Could not save duel to room.');
+        return;
+      }
     } else {
       const exists = versusBets.some(b => b.id === savedBet.id);
       if (exists) {
-        setVersusBets(versusBets.map(b => (b.id === savedBet.id ? savedBet : b)));
+        setVersusBets(prev => prev.map(b => (b.id === savedBet.id ? savedBet : b)));
       } else {
-        setVersusBets([savedBet, ...versusBets]);
+        setVersusBets(prev => [savedBet, ...prev]);
       }
     }
     setEditingVersusBet(null);
     setActiveTab(savedBet.status === VersusBetStatus.PENDING ? 'active' : 'settled');
   };
 
+  const handleSaveMultipleVersusBets = async (savedBets: VersusBet[]) => {
+    if (savedBets.length === 0) return;
+    if (activeRoom && user) {
+      const results = await Promise.allSettled(
+        savedBets.map(bet => saveOnlineVersusBet(activeRoom.id, user.uid, bet, false))
+      );
+      const failed = results.filter(r => r.status === 'rejected').length;
+      const succeeded = savedBets.length - failed;
+      if (failed > 0) {
+        showToast(`Saved ${succeeded} of ${savedBets.length} duels (${failed} failed). Check room permissions and try again.`);
+      } else {
+        showToast(`Locked in ${succeeded} duel${succeeded === 1 ? '' : 's'} in ${activeRoom.name}!`);
+      }
+    } else {
+      setVersusBets(prev => [...savedBets, ...prev]);
+      showToast(`Locked in ${savedBets.length} duel${savedBets.length === 1 ? '' : 's'}!`);
+    }
+    setEditingVersusBet(null);
+    setActiveTab('active');
+  };
+
   const handleUpdateVersusBet = (updatedBet: VersusBet) => {
     if (activeRoom && user) {
-      saveOnlineVersusBet(activeRoom.id, user.uid, updatedBet, true).catch(() => {});
+      saveOnlineVersusBet(activeRoom.id, user.uid, updatedBet, true).catch((err: any) => {
+        showToast(err?.message || 'Could not update duel in room.');
+      });
     } else {
       setVersusBets(prev => prev.map(b => (b.id === updatedBet.id ? updatedBet : b)));
     }
@@ -1425,6 +1454,7 @@ const App: React.FC = () => {
                   setEditingVersusBet(null);
                   setActiveTab('create');
                 }}
+                onViewAllDuels={() => setActiveTab('active')}
                 onRenamePlayer={handleRenameVersusPlayer}
                 onSetPlayerBalance={handleSetVersusPlayerBalance}
                 onAddPlayer={handleAddVersusPlayer}
@@ -1440,6 +1470,7 @@ const App: React.FC = () => {
                   currency={currency}
                   availableLeagues={customLeagues}
                   onSave={handleSaveVersusBet}
+                  onSaveMany={handleSaveMultipleVersusBets}
                   onAddPlayer={handleAddVersusPlayer}
                   onCancel={() => {
                     setEditingVersusBet(null);

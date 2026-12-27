@@ -32,6 +32,7 @@ interface VersusDashboardProps {
   onEditBet: (bet: VersusBet) => void;
   onDeleteBet: (betId: string) => void;
   onNewDuel: () => void;
+  onViewAllDuels?: () => void;
   onRenamePlayer: (playerId: string, name: string) => void;
   onSetPlayerBalance: (playerId: string, newBalance: number) => void;
   onAddPlayer: (name: string) => void;
@@ -45,6 +46,7 @@ export const VersusDashboard: React.FC<VersusDashboardProps> = ({
   onEditBet,
   onDeleteBet,
   onNewDuel,
+  onViewAllDuels,
   onRenamePlayer,
   onSetPlayerBalance,
   onAddPlayer,
@@ -290,6 +292,15 @@ export const VersusDashboard: React.FC<VersusDashboardProps> = ({
             <h2 className="text-xl font-bold text-textMain flex items-center gap-2">
               <History className="text-textMuted" size={20} /> Recent Duels
             </h2>
+            {bets.length > 5 && onViewAllDuels && (
+              <button
+                type="button"
+                onClick={onViewAllDuels}
+                className="text-xs font-bold text-red-500 hover:underline"
+              >
+                View all ({bets.length})
+              </button>
+            )}
           </div>
           <VersusBetList
             bets={bets.slice(0, 5)}

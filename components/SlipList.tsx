@@ -158,8 +158,13 @@ const SlipCard: React.FC<SlipCardProps> = ({ slip, onUpdate, onEdit, onDelete, s
                               {leg.league}
                             </span>
                           )}
-                          <span className="text-xs font-bold px-2 py-0.5 rounded bg-surface border border-borderBase text-textMuted">{formatMarketName(leg.type)}</span>
+                          <span className="text-xs font-bold px-2 py-0.5 rounded bg-surface border border-borderBase text-textMuted">
+                            {leg.type === 'CUSTOM' && leg.customMarket ? leg.customMarket : formatMarketName(leg.type)}
+                          </span>
                           <span className="text-sm text-primary font-medium">Bet: {leg.selection}</span>
+                          {typeof leg.odds === 'number' && leg.odds >= 1 && (
+                            <span className="text-xs font-mono font-bold text-textMuted">@{leg.odds.toFixed(2)}</span>
+                          )}
                         </div>
                         {isSettling ? (
                           <div className="mt-3"><label className="text-[10px] uppercase text-textMuted font-bold mb-1 block">Manual Result</label><input type="text" value={leg.resultScore || ''} onChange={(e) => updateLegScore(leg.id, e.target.value)} className="w-full md:w-48 bg-inputBg border border-borderBase rounded px-2 py-1 text-sm text-textMain" /></div>

@@ -117,6 +117,10 @@ const serializeSlip = (uid: string, slip: Slip, isCreate: boolean) => {
         status: leg.status,
       };
       if (leg.fixtureId) cleaned.fixtureId = sanitizeStr(leg.fixtureId, 64);
+      if (leg.customMarket) cleaned.customMarket = sanitizeStr(leg.customMarket, 60);
+      if (typeof leg.odds === 'number' && Number.isFinite(leg.odds) && leg.odds >= 1) {
+        cleaned.odds = Math.min(1000000, leg.odds);
+      }
       if (leg.league) cleaned.league = sanitizeStr(leg.league, 60);
       if (leg.resultScore) cleaned.resultScore = sanitizeStr(leg.resultScore, 40);
       if (leg.notes) cleaned.notes = sanitizeStr(leg.notes, 300);
@@ -354,6 +358,10 @@ const serializeVersusSide = (side: VersusBetSide) => {
     stake: Math.max(0.01, Number(side.stake) || 1),
     status: side.status || LegStatus.PENDING,
   };
+  if (side.customMarket) out.customMarket = sanitizeStr(side.customMarket, 60);
+  if (typeof side.odds === 'number' && Number.isFinite(side.odds) && side.odds >= 1) {
+    out.odds = Math.min(1000000, side.odds);
+  }
   if (side.resultScore) out.resultScore = sanitizeStr(side.resultScore, 40);
   if (side.notes) out.notes = sanitizeStr(side.notes, 300);
   return out;

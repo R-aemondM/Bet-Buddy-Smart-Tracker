@@ -130,43 +130,56 @@ export const OnlineRoomBar: React.FC<OnlineRoomBarProps> = ({
 
   return (
     <div className="mb-6 p-4 rounded-xl bg-surface border border-red-500/25 space-y-3">
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <div className="flex items-center gap-3 flex-wrap">
-          <div className={`p-2 rounded-lg ${activeRoom ? 'bg-red-500/15 text-red-500' : 'bg-inputBg text-textMuted'}`}>
-            {activeRoom ? <Globe size={18} /> : <HardDrive size={18} />}
+      <div className="flex flex-col gap-3">
+        <div className="flex items-start sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className={`p-2 rounded-lg shrink-0 ${activeRoom ? 'bg-red-500/15 text-red-500' : 'bg-inputBg text-textMuted'}`}>
+              {activeRoom ? <Globe size={18} /> : <HardDrive size={18} />}
+            </div>
+
+            <div className="space-y-0.5 min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-sm font-bold text-textMain">
+                  {activeRoom ? activeRoom.name : 'Local Versus (This Device Only)'}
+                </span>
+                {activeRoom && (
+                  <button
+                    type="button"
+                    onClick={handleCopyCode}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-red-500/10 border border-red-500/30 text-red-600 dark:text-red-400 text-xs font-mono font-bold hover:bg-red-500/20 transition-colors"
+                    title="Copy room invite code to share with friends"
+                  >
+                    Code: {activeRoom.code}
+                    {copied ? <Check size={12} /> : <Copy size={12} />}
+                  </button>
+                )}
+              </div>
+              <div className="text-xs text-textMuted flex items-center gap-2 flex-wrap">
+                {activeRoom ? (
+                  <>
+                    <span className="inline-flex items-center gap-1">
+                      <Users size={12} /> {memberCount} player{memberCount === 1 ? '' : 's'} synced live
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span>Share code to invite friends</span>
+                  </>
+                ) : (
+                  <span>Create or join an online room to duel friends across devices.</span>
+                )}
+              </div>
+            </div>
           </div>
 
-          <div className="space-y-0.5">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-sm font-bold text-textMain">
-                {activeRoom ? activeRoom.name : 'Local Versus (This Device Only)'}
-              </span>
-              {activeRoom && (
-                <button
-                  type="button"
-                  onClick={handleCopyCode}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-red-500/10 border border-red-500/30 text-red-600 dark:text-red-400 text-xs font-mono font-bold hover:bg-red-500/20 transition-colors"
-                  title="Copy room invite code to share with friends"
-                >
-                  Code: {activeRoom.code}
-                  {copied ? <Check size={12} /> : <Copy size={12} />}
-                </button>
-              )}
-            </div>
-            <div className="text-xs text-textMuted flex items-center gap-2">
-              {activeRoom ? (
-                <>
-                  <span className="inline-flex items-center gap-1">
-                    <Users size={12} /> {memberCount} player{memberCount === 1 ? '' : 's'} synced live
-                  </span>
-                  <span aria-hidden="true">·</span>
-                  <span>Share code to invite friends</span>
-                </>
-              ) : (
-                <span>Create or join an online room to duel friends across devices.</span>
-              )}
-            </div>
-          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setError(null);
+              setPanel(panel === 'create' ? 'none' : 'create');
+            }}
+            className="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-bold flex items-center gap-1 transition-colors whitespace-nowrap shrink-0"
+          >
+            <Plus size={13} /> New Room
+          </button>
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
@@ -184,17 +197,6 @@ export const OnlineRoomBar: React.FC<OnlineRoomBarProps> = ({
               ))}
             </select>
           )}
-
-          <button
-            type="button"
-            onClick={() => {
-              setError(null);
-              setPanel(panel === 'create' ? 'none' : 'create');
-            }}
-            className="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-bold flex items-center gap-1 transition-colors"
-          >
-            <Plus size={13} /> New Room
-          </button>
 
           <button
             type="button"

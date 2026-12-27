@@ -162,6 +162,10 @@ export const NewSlipForm: React.FC<NewSlipFormProps> = ({ initialData, onSave, o
            if (value === BetType.GOAL_RANGE) updated.selection = '2-3 Goals';
            if (value === BetType.ONE_UP || value === BetType.TWO_UP || value === BetType.THREE_UP) updated.selection = 'Home';
            if (value === BetType.OUTRIGHT) updated.selection = 'Winner';
+           if (value === BetType.CUSTOM) {
+             updated.selection = '';
+             updated.customMarket = updated.customMarket || '';
+           }
         }
         return updated;
       }
@@ -339,12 +343,20 @@ export const NewSlipForm: React.FC<NewSlipFormProps> = ({ initialData, onSave, o
       alert("Please enter a match or tournament name for all selections.");
       return;
     }
+    if (legs.some(l => l.type === BetType.CUSTOM && !l.selection.trim())) {
+      alert("Please enter your custom pick/selection for every Custom Bet.");
+      return;
+    }
     const numStake = parseFloat(stake) || 0;
     const numOdds = parseFloat(totalOdds) || 1;
     onSave({
       id: initialData ? initialData.id : generateId(),
       createdAt: initialData ? initialData.createdAt : Date.now(),
-      legs,
+      legs: legs.map((l) => ({
+        ...l,
+        customMarket: l.type === BetType.CUSTOM ? (l.customMarket?.trim() || undefined) : undefined,
+        odds: typeof l.odds === 'number' && l.odds >= 1 ? l.odds : undefined,
+      })),
       stake: numStake,
       odds: numOdds,
       potentialReturn: numStake * numOdds,
@@ -353,6 +365,10 @@ export const NewSlipForm: React.FC<NewSlipFormProps> = ({ initialData, onSave, o
     });
     clearDraft();
   };
+
+  const legOddsList = legs.filter((l) => typeof l.odds === 'number' && l.odds >= 1);
+  const computedTotalOdds =
+    legOddsList.length > 0 ? legOddsList.reduce((acc, l) => acc * (l.odds || 1), 1) : null;
 
   const matchLegs = legs.filter(l => l.type !== BetType.OUTRIGHT);
   const outrightLegs = legs.filter(l => l.type === BetType.OUTRIGHT);
@@ -424,10 +440,13 @@ export const NewSlipForm: React.FC<NewSlipFormProps> = ({ initialData, onSave, o
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="space-y-1">
+                <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
+                  <div className="md:col-span-4 space-y-1">
                     <label className="text-xs text-textMuted font-bold uppercase">Market</label>
                     <select value={leg.type} onChange={(e) => updateLeg(leg.id, 'type', e.target.value)} className="w-full bg-inputBg border border-borderBase rounded px-3 py-2 text-textMain text-sm focus:outline-none focus:border-primary">
+                      <optgroup label="Custom">
+                        <option value={BetType.CUSTOM}>Custom Bet (Invent Your Own)</option>
+                      </optgroup>
                       <optgroup label="Outrights">
                         <option value={BetType.OUTRIGHT}>Outrights</option>
                       </optgroup>
@@ -473,9 +492,18 @@ export const NewSlipForm: React.FC<NewSlipFormProps> = ({ initialData, onSave, o
                       </optgroup>
                     </select>
                   </div>
-                  <div className="space-y-1">
+                  <div className="md:col-span-5 space-y-1">
                     <label className="text-xs text-textMuted font-bold uppercase">Selection</label>
-                    {leg.type === BetType.OUTRIGHT ? (
+                    {leg.type === BetType.CUSTOM ? (
+                      <input
+                        type="text"
+                        value={leg.selection}
+                        maxLength={100}
+                        onChange={(e) => updateLeg(leg.id, 'selection', e.target.value)}
+                        placeholder="Invent your pick (e.g. Penalty awarded, Saka 2+ shots)..."
+                        className="w-full bg-inputBg border border-borderBase rounded px-3 py-2 text-textMain text-sm focus:outline-none focus:border-primary"
+                      />
+                    ) : leg.type === BetType.OUTRIGHT ? (
                       <div className="relative">
                         <input
                           type="text"
@@ -751,7 +779,41 @@ export const NewSlipForm: React.FC<NewSlipFormProps> = ({ initialData, onSave, o
                     </select>
                     )}
                   </div>
+                  <div className="md:col-span-3 space-y-1">
+                    <label className="text-xs text-textMuted font-bold uppercase">Custom Odds</label>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={typeof leg.odds === 'number' ? String(leg.odds) : ''}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        if (raw === '') {
+                          updateLeg(leg.id, 'odds', undefined);
+                        } else if (/^\d*\.?\d*$/.test(raw)) {
+                          const parsed = parseFloat(raw);
+                          updateLeg(leg.id, 'odds', !isNaN(parsed) ? parsed : undefined);
+                        }
+                      }}
+                      placeholder="e.g. 2.50"
+                      className="w-full bg-inputBg border border-borderBase rounded px-3 py-2 text-textMain text-sm font-mono focus:outline-none focus:border-primary"
+                    />
+                  </div>
                 </div>
+                {leg.type === BetType.CUSTOM && (
+                  <div className="space-y-1">
+                    <label className="text-xs text-textMuted font-bold uppercase">
+                      Custom Bet / Market Name (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={leg.customMarket || ''}
+                      maxLength={60}
+                      onChange={(e) => updateLeg(leg.id, 'customMarket', e.target.value)}
+                      placeholder="e.g. Player Prop, Penalty Awarded, Friend Challenge..."
+                      className="w-full bg-inputBg border border-borderBase rounded px-3 py-2 text-textMain text-sm focus:outline-none focus:border-primary"
+                    />
+                  </div>
+                )}
               </div>
             );
           })}
@@ -855,7 +917,19 @@ export const NewSlipForm: React.FC<NewSlipFormProps> = ({ initialData, onSave, o
               <input type="text" inputMode="decimal" value={stake} onChange={(e) => handleNumericChange(e.target.value, setStake)} className="w-full bg-inputBg border border-borderBase rounded px-4 py-3 text-textMain font-bold focus:outline-none focus:border-primary" />
            </div>
            <div className="space-y-1">
-              <label className="text-xs font-bold text-textMuted uppercase">Total Odds</label>
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs font-bold text-textMuted uppercase">Total Odds</label>
+                {computedTotalOdds !== null && (
+                  <button
+                    type="button"
+                    onClick={() => setTotalOdds(computedTotalOdds.toFixed(2))}
+                    className="text-[11px] font-bold text-primary hover:underline font-mono"
+                    title="Multiply all leg custom odds into Total Odds"
+                  >
+                    Use leg odds ({computedTotalOdds.toFixed(2)})
+                  </button>
+                )}
+              </div>
               <input type="text" inputMode="decimal" value={totalOdds} onChange={(e) => handleNumericChange(e.target.value, setTotalOdds)} className="w-full bg-inputBg border border-borderBase rounded px-4 py-3 text-textMain font-bold focus:outline-none focus:border-primary" />
            </div>
         </div>

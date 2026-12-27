@@ -303,8 +303,19 @@ const VersusBetCard: React.FC<VersusBetCardProps> = ({
               </span>
             </div>
             <div className="space-y-1">
-              <div className="text-xs text-textMuted">{formatMarketName(bet.sideA.market)}</div>
-              <div className="text-sm font-bold text-red-600 dark:text-red-400">{bet.sideA.selection}</div>
+              <div className="text-xs text-textMuted">
+                {bet.sideA.market === 'CUSTOM' && bet.sideA.customMarket
+                  ? bet.sideA.customMarket
+                  : formatMarketName(bet.sideA.market)}
+              </div>
+              <div className="text-sm font-bold text-red-600 dark:text-red-400 flex items-center gap-2 flex-wrap">
+                <span>{bet.sideA.selection}</span>
+                {typeof bet.sideA.odds === 'number' && bet.sideA.odds >= 1 && (
+                  <span className="text-xs font-mono font-semibold text-textMuted">
+                    @{bet.sideA.odds.toFixed(2)}
+                  </span>
+                )}
+              </div>
             </div>
             <div className="flex items-center justify-between pt-2 border-t border-borderBase/60 text-xs">
               <span className="text-textMuted">Portion: <span className="font-mono font-semibold text-textMain">{symbol}{bet.sideA.stake.toFixed(2)}</span></span>
@@ -338,8 +349,19 @@ const VersusBetCard: React.FC<VersusBetCardProps> = ({
               </span>
             </div>
             <div className="space-y-1">
-              <div className="text-xs text-textMuted">{formatMarketName(bet.sideB.market)}</div>
-              <div className="text-sm font-bold text-orange-600 dark:text-orange-400">{bet.sideB.selection}</div>
+              <div className="text-xs text-textMuted">
+                {bet.sideB.market === 'CUSTOM' && bet.sideB.customMarket
+                  ? bet.sideB.customMarket
+                  : formatMarketName(bet.sideB.market)}
+              </div>
+              <div className="text-sm font-bold text-orange-600 dark:text-orange-400 flex items-center gap-2 flex-wrap">
+                <span>{bet.sideB.selection}</span>
+                {typeof bet.sideB.odds === 'number' && bet.sideB.odds >= 1 && (
+                  <span className="text-xs font-mono font-semibold text-textMuted">
+                    @{bet.sideB.odds.toFixed(2)}
+                  </span>
+                )}
+              </div>
             </div>
             <div className="flex items-center justify-between pt-2 border-t border-borderBase/60 text-xs">
               <span className="text-textMuted">Portion: <span className="font-mono font-semibold text-textMain">{symbol}{bet.sideB.stake.toFixed(2)}</span></span>

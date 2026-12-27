@@ -41,6 +41,9 @@ export enum BetType {
 
   // Outrights / Futures
   OUTRIGHT = 'OUTRIGHT',
+
+  // Custom / Invented Bets
+  CUSTOM = 'CUSTOM',
 }
 
 export enum LegStatus {
@@ -73,6 +76,8 @@ export interface Leg {
   league?: string; // e.g. "Premier League"
   date: string; // YYYY-MM-DD
   type: BetType;
+  customMarket?: string; // Optional user-invented market name when type === CUSTOM
+  odds?: number; // Optional per-leg custom decimal odds
   selection: string; // e.g., "Home", "Yes", "Over 2.5", "Home -1.5"
   status: LegStatus;
   resultScore?: string; // e.g., "2-1"
@@ -144,6 +149,7 @@ export function formatMarketName(type: string): string {
     '3UP': '3 Up Early Payout',
     'OUTRIGHT': 'Outrights',
     'OUTRIGHTS': 'Outrights',
+    'CUSTOM': 'Custom Bet',
   };
 
   const key = type.toUpperCase().trim();
@@ -190,8 +196,10 @@ export interface VersusPlayer {
 export interface VersusBetSide {
   playerId: string;
   market: BetType;
+  customMarket?: string; // Optional user-invented market name when market === CUSTOM
   selection: string;
   stake: number; // Bet portion put into the pot by this player
+  odds?: number; // Optional custom decimal odds for this side
   status: LegStatus;
   resultScore?: string;
   notes?: string;

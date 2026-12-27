@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Swords, Save, X, UserPlus, Scale, Coins, AlertCircle, Calendar, Link2 } from 'lucide-react';
+import { Swords, Save, X, UserPlus, Scale, Coins, AlertCircle, Calendar, Link2, Plus, Trash2 } from 'lucide-react';
 import { FixturePickerModal } from './FixturePickerModal';
 import { PreloadedFixture } from '../services/scoresApiService';
 import {
@@ -26,6 +26,7 @@ interface NewVersusBetFormProps {
   currency: Currency;
   availableLeagues: string[];
   onSave: (bet: VersusBet) => void;
+  onSaveMany?: (bets: VersusBet[]) => Promise<void> | void;
   onAddPlayer: (name: string) => VersusPlayer;
   onCancel: () => void;
 }
@@ -39,6 +40,7 @@ export const NewVersusBetForm: React.FC<NewVersusBetFormProps> = ({
   currency,
   availableLeagues,
   onSave,
+  onSaveMany,
   onAddPlayer,
   onCancel,
 }) => {
@@ -67,6 +69,9 @@ export const NewVersusBetForm: React.FC<NewVersusBetFormProps> = ({
   const [marketA, setMarketA] = useState<BetType>(
     initialData?.sideA.market || BetType.MATCH_WINNER
   );
+  const [customMarketA, setCustomMarketA] = useState<string>(
+    initialData?.sideA.customMarket || ''
+  );
   const [selectionA, setSelectionA] = useState<string>(
     initialData?.sideA.selection || 'Home'
   );
@@ -74,29 +79,55 @@ export const NewVersusBetForm: React.FC<NewVersusBetFormProps> = ({
   const [marketB, setMarketB] = useState<BetType>(
     initialData?.sideB.market || BetType.MATCH_WINNER
   );
+  const [customMarketB, setCustomMarketB] = useState<string>(
+    initialData?.sideB.customMarket || ''
+  );
   const [selectionB, setSelectionB] = useState<string>(
     initialData?.sideB.selection || 'Away'
   );
 
-  const [equalStakes, setEqualStakes] = useState<boolean>(
-    initialData ? initialData.sideA.stake === initialData.sideB.stake : true
-  );
+  const [stakeMode, setStakeMode] = useState<'equal' | 'custom' | 'odds'>(() => {
+    if (!initialData) return 'equal';
+    if (initialData.sideA.stake === initialData.sideB.stake) return 'equal';
+    if (typeof initialData.sideA.odds === 'number' && initialData.sideA.odds > 1) return 'odds';
+    return 'custom';
+  });
   const [stakeA, setStakeA] = useState<string>(
     initialData ? initialData.sideA.stake.toString() : '50'
   );
   const [stakeB, setStakeB] = useState<string>(
     initialData ? initialData.sideB.stake.toString() : '50'
   );
+  const [oddsA, setOddsA] = useState<string>(
+    initialData?.sideA.odds !== undefined ? initialData.sideA.odds.toString() : ''
+  );
+  const [oddsB, setOddsB] = useState<string>(
+    initialData?.sideB.odds !== undefined ? initialData.sideB.odds.toString() : ''
+  );
 
   const [addingFriendFor, setAddingFriendFor] = useState<'A' | 'B' | null>(null);
   const [newFriendName, setNewFriendName] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
+  const [queuedBets, setQueuedBets] = useState<VersusBet[]>([]);
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    if (equalStakes) {
+    if (stakeMode === 'equal') {
       setStakeB(stakeA);
+    } else if (stakeMode === 'odds') {
+      const a = parseFloat(stakeA) || 0;
+      const o = parseFloat(oddsA) || 0;
+      if (a > 0 && o > 1) {
+        const computedB = Number((a * (o - 1)).toFixed(2));
+        setStakeB(computedB.toString());
+        const impliedB = Number((1 + a / computedB).toFixed(2));
+        setOddsB(impliedB.toString());
+      } else {
+        setStakeB('0');
+        setOddsB('');
+      }
     }
-  }, [equalStakes, stakeA]);
+  }, [stakeMode, stakeA, oddsA]);
 
   const handleNumericChange = (value: string, setter: (v: string) => void) => {
     if (value === '' || /^\d*\.?\d*$/.test(value)) {
@@ -106,23 +137,32 @@ export const NewVersusBetForm: React.FC<NewVersusBetFormProps> = ({
 
   const handleMarketAChange = (newMarket: BetType) => {
     setMarketA(newMarket);
+    if (newMarket !== BetType.CUSTOM) {
+      setCustomMarketA('');
+    }
     const defaultA = getDefaultSelectionForMarket(newMarket);
     setSelectionA(defaultA);
     if (sameMarket) {
       setMarketB(newMarket);
+      if (newMarket !== BetType.CUSTOM) {
+        setCustomMarketB('');
+      }
       setSelectionB(getSuggestedOppositeSelection(newMarket, defaultA));
     }
   };
 
   const handleSelectionAChange = (newSelection: string) => {
     setSelectionA(newSelection);
-    if (sameMarket && !isEditing) {
+    if (sameMarket && !isEditing && marketA !== BetType.CUSTOM) {
       setSelectionB(getSuggestedOppositeSelection(marketA, newSelection));
     }
   };
 
   const handleMarketBChange = (newMarket: BetType) => {
     setMarketB(newMarket);
+    if (newMarket !== BetType.CUSTOM) {
+      setCustomMarketB('');
+    }
     setSelectionB(getDefaultSelectionForMarket(newMarket));
   };
 
@@ -130,7 +170,10 @@ export const NewVersusBetForm: React.FC<NewVersusBetFormProps> = ({
     setSameMarket(checked);
     if (checked) {
       setMarketB(marketA);
-      setSelectionB(getSuggestedOppositeSelection(marketA, selectionA));
+      setCustomMarketB(customMarketA);
+      if (marketA !== BetType.CUSTOM) {
+        setSelectionB(getSuggestedOppositeSelection(marketA, selectionA));
+      }
     }
   };
 
@@ -154,33 +197,70 @@ export const NewVersusBetForm: React.FC<NewVersusBetFormProps> = ({
   const balanceB = playerB ? calculateVersusPlayerBalance(playerB, allBets).currentBalance : 0;
 
   const numStakeA = parseFloat(stakeA) || 0;
-  const numStakeB = equalStakes ? numStakeA : parseFloat(stakeB) || 0;
+  const parsedOddsA = oddsA.trim() === '' ? undefined : parseFloat(oddsA);
+  const parsedOddsB = oddsB.trim() === '' ? undefined : parseFloat(oddsB);
+  const numStakeB =
+    stakeMode === 'equal'
+      ? numStakeA
+      : stakeMode === 'odds'
+        ? numStakeA > 0 && parsedOddsA !== undefined && parsedOddsA > 1
+          ? Number((numStakeA * (parsedOddsA - 1)).toFixed(2))
+          : 0
+        : parseFloat(stakeB) || 0;
   const totalPot = numStakeA + numStakeB;
 
-  const handleSubmit = () => {
+  const buildValidatedBet = (): VersusBet | null => {
     setFormError(null);
     if (!playerAId || !playerBId) {
       setFormError('Please select both players for the duel.');
-      return;
+      return null;
     }
     if (playerAId === playerBId) {
       setFormError('Please select two different players to bet against each other.');
-      return;
+      return null;
     }
     if (!matchName.trim()) {
       setFormError('Please enter the fixture or tournament name.');
-      return;
+      return null;
     }
     if (!selectionA.trim() || !selectionB.trim()) {
       setFormError('Please enter a selection for both players.');
-      return;
+      return null;
+    }
+    if (stakeMode === 'odds' && (parsedOddsA === undefined || isNaN(parsedOddsA) || parsedOddsA <= 1 || parsedOddsA > 1000000)) {
+      setFormError('In Custom Odds mode, enter decimal odds greater than 1.00 (e.g. 2.50).');
+      return null;
+    }
+    if (parsedOddsA !== undefined && (isNaN(parsedOddsA) || parsedOddsA < 1 || parsedOddsA > 1000000)) {
+      setFormError('Custom odds must be between 1.00 and 1,000,000.');
+      return null;
+    }
+    if (parsedOddsB !== undefined && (isNaN(parsedOddsB) || parsedOddsB < 1 || parsedOddsB > 1000000)) {
+      setFormError('Custom odds must be between 1.00 and 1,000,000.');
+      return null;
     }
     if (numStakeA <= 0 || numStakeB <= 0) {
       setFormError('Both bet portions must be greater than zero.');
-      return;
+      return null;
     }
 
-    const bet: VersusBet = {
+    const effectiveMarketB = sameMarket ? marketA : marketB;
+    const effectiveCustomA = marketA === BetType.CUSTOM ? customMarketA.trim().slice(0, 60) || undefined : undefined;
+    const effectiveCustomB =
+      effectiveMarketB === BetType.CUSTOM
+        ? (sameMarket ? customMarketA : customMarketB).trim().slice(0, 60) || undefined
+        : undefined;
+
+    const finalOddsA =
+      parsedOddsA !== undefined && parsedOddsA >= 1 ? Number(parsedOddsA.toFixed(2)) : undefined;
+    const finalOddsB =
+      stakeMode === 'odds' && numStakeB > 0
+        ? Number((1 + numStakeA / numStakeB).toFixed(2))
+        : parsedOddsB !== undefined && parsedOddsB >= 1
+          ? Number(parsedOddsB.toFixed(2))
+          : undefined;
+
+    return {
       id: initialData ? initialData.id : generateId(),
       createdAt: initialData ? initialData.createdAt : Date.now(),
       fixtureId: fixtureId || undefined,
@@ -190,17 +270,21 @@ export const NewVersusBetForm: React.FC<NewVersusBetFormProps> = ({
       sideA: {
         playerId: playerAId,
         market: marketA,
+        customMarket: effectiveCustomA,
         selection: selectionA.trim(),
         stake: numStakeA,
+        odds: finalOddsA,
         status: initialData?.sideA.status || LegStatus.PENDING,
         resultScore: initialData?.sideA.resultScore,
         notes: initialData?.sideA.notes,
       },
       sideB: {
         playerId: playerBId,
-        market: sameMarket ? marketA : marketB,
+        market: effectiveMarketB,
+        customMarket: effectiveCustomB,
         selection: selectionB.trim(),
         stake: numStakeB,
+        odds: finalOddsB,
         status: initialData?.sideB.status || LegStatus.PENDING,
         resultScore: initialData?.sideB.resultScore,
         notes: initialData?.sideB.notes,
@@ -209,9 +293,72 @@ export const NewVersusBetForm: React.FC<NewVersusBetFormProps> = ({
       groundingUrls: initialData?.groundingUrls,
       settledAt: initialData?.settledAt,
     };
-
-    onSave(bet);
   };
+
+  const handleQueueAnother = () => {
+    const bet = buildValidatedBet();
+    if (!bet) return;
+    setQueuedBets((prev) => [...prev, bet]);
+    // Reset only the fixture details so players & stakes carry over cleanly
+    setFixtureId(undefined);
+    setMatchName('');
+    setLeague('');
+    setMarketA(BetType.MATCH_WINNER);
+    setCustomMarketA('');
+    setSelectionA('Home');
+    setMarketB(BetType.MATCH_WINNER);
+    setCustomMarketB('');
+    setSelectionB('Away');
+    setSameMarket(true);
+    if (stakeMode !== 'odds') {
+      setOddsA('');
+      setOddsB('');
+    }
+    setFormError(null);
+  };
+
+  const handleSubmit = async () => {
+    if (isEditing) {
+      const bet = buildValidatedBet();
+      if (!bet) return;
+      onSave(bet);
+      return;
+    }
+
+    // If user already queued duels and left the current fixture blank, save just the queued duels
+    if (queuedBets.length > 0 && !matchName.trim()) {
+      setSaving(true);
+      try {
+        if (onSaveMany) {
+          await onSaveMany(queuedBets);
+        } else {
+          queuedBets.forEach((b) => onSave(b));
+        }
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
+
+    const currentBet = buildValidatedBet();
+    if (!currentBet) return;
+
+    const allToSave = [...queuedBets, currentBet];
+    setSaving(true);
+    try {
+      if (allToSave.length > 1 && onSaveMany) {
+        await onSaveMany(allToSave);
+      } else {
+        await onSave(currentBet);
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const totalSubmitCount = isEditing
+    ? 1
+    : queuedBets.length + (matchName.trim() || queuedBets.length === 0 ? 1 : 0);
 
   return (
     <div className="bg-surface rounded-xl border border-red-500/30 shadow-xl overflow-hidden transition-colors">
@@ -438,15 +585,35 @@ export const NewVersusBetForm: React.FC<NewVersusBetFormProps> = ({
           </div>
 
           {sameMarket && (
-            <div className="space-y-1">
-              <label className="text-xs text-textMuted font-bold uppercase">Shared Market</label>
-              <select
-                value={marketA}
-                onChange={(e) => handleMarketAChange(e.target.value as BetType)}
-                className="w-full bg-inputBg border border-borderBase rounded-lg px-3 py-2 text-textMain text-sm focus:outline-none focus:border-red-500"
-              >
-                <MarketOptionsList />
-              </select>
+            <div className="space-y-3">
+              <div className="space-y-1">
+                <label className="text-xs text-textMuted font-bold uppercase">Shared Market</label>
+                <select
+                  value={marketA}
+                  onChange={(e) => handleMarketAChange(e.target.value as BetType)}
+                  className="w-full bg-inputBg border border-borderBase rounded-lg px-3 py-2 text-textMain text-sm focus:outline-none focus:border-red-500"
+                >
+                  <MarketOptionsList />
+                </select>
+              </div>
+              {marketA === BetType.CUSTOM && (
+                <div className="space-y-1">
+                  <label className="text-xs text-red-600 dark:text-red-400 font-bold uppercase">
+                    Custom Bet / Market Name
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={60}
+                    value={customMarketA}
+                    onChange={(e) => setCustomMarketA(e.target.value)}
+                    placeholder="e.g. First Yellow Card, Total Corners, Who Scores First..."
+                    className="w-full bg-inputBg border border-red-500/40 rounded-lg px-3 py-2 text-textMain text-sm focus:outline-none focus:border-red-500"
+                  />
+                  <p className="text-[11px] text-textMuted">
+                    Custom bets stay Pending for manual gavel settlement.
+                  </p>
+                </div>
+              )}
             </div>
           )}
 
@@ -459,15 +626,32 @@ export const NewVersusBetForm: React.FC<NewVersusBetFormProps> = ({
                 </span>
               </div>
               {!sameMarket && (
-                <div className="space-y-1">
-                  <label className="text-xs text-textMuted font-bold uppercase">Market</label>
-                  <select
-                    value={marketA}
-                    onChange={(e) => handleMarketAChange(e.target.value as BetType)}
-                    className="w-full bg-inputBg border border-borderBase rounded-lg px-3 py-2 text-textMain text-sm focus:outline-none focus:border-red-500"
-                  >
-                    <MarketOptionsList />
-                  </select>
+                <div className="space-y-2">
+                  <div className="space-y-1">
+                    <label className="text-xs text-textMuted font-bold uppercase">Market</label>
+                    <select
+                      value={marketA}
+                      onChange={(e) => handleMarketAChange(e.target.value as BetType)}
+                      className="w-full bg-inputBg border border-borderBase rounded-lg px-3 py-2 text-textMain text-sm focus:outline-none focus:border-red-500"
+                    >
+                      <MarketOptionsList />
+                    </select>
+                  </div>
+                  {marketA === BetType.CUSTOM && (
+                    <div className="space-y-1">
+                      <label className="text-xs text-red-600 dark:text-red-400 font-bold uppercase">
+                        Custom Bet Name
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={60}
+                        value={customMarketA}
+                        onChange={(e) => setCustomMarketA(e.target.value)}
+                        placeholder="e.g. First Yellow Card, Total Corners..."
+                        className="w-full bg-inputBg border border-red-500/40 rounded-lg px-3 py-2 text-textMain text-sm focus:outline-none focus:border-red-500"
+                      />
+                    </div>
+                  )}
                 </div>
               )}
               <div className="space-y-1">
@@ -489,15 +673,32 @@ export const NewVersusBetForm: React.FC<NewVersusBetFormProps> = ({
                 </span>
               </div>
               {!sameMarket && (
-                <div className="space-y-1">
-                  <label className="text-xs text-textMuted font-bold uppercase">Market</label>
-                  <select
-                    value={marketB}
-                    onChange={(e) => handleMarketBChange(e.target.value as BetType)}
-                    className="w-full bg-inputBg border border-borderBase rounded-lg px-3 py-2 text-textMain text-sm focus:outline-none focus:border-orange-500"
-                  >
-                    <MarketOptionsList />
-                  </select>
+                <div className="space-y-2">
+                  <div className="space-y-1">
+                    <label className="text-xs text-textMuted font-bold uppercase">Market</label>
+                    <select
+                      value={marketB}
+                      onChange={(e) => handleMarketBChange(e.target.value as BetType)}
+                      className="w-full bg-inputBg border border-borderBase rounded-lg px-3 py-2 text-textMain text-sm focus:outline-none focus:border-orange-500"
+                    >
+                      <MarketOptionsList />
+                    </select>
+                  </div>
+                  {marketB === BetType.CUSTOM && (
+                    <div className="space-y-1">
+                      <label className="text-xs text-orange-600 dark:text-orange-400 font-bold uppercase">
+                        Custom Bet Name
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={60}
+                        value={customMarketB}
+                        onChange={(e) => setCustomMarketB(e.target.value)}
+                        placeholder="e.g. Player to Score, Red Card..."
+                        className="w-full bg-inputBg border border-orange-500/40 rounded-lg px-3 py-2 text-textMain text-sm focus:outline-none focus:border-orange-500"
+                      />
+                    </div>
+                  )}
                 </div>
               )}
               <div className="space-y-1">
@@ -520,21 +721,30 @@ export const NewVersusBetForm: React.FC<NewVersusBetFormProps> = ({
             <label className="text-xs font-bold text-textMuted uppercase tracking-wider flex items-center gap-2">
               <Scale size={14} className="text-red-500" /> Bet Portions (Pot Stakes)
             </label>
-            <div className="flex bg-inputBg p-1 rounded-lg border border-borderBase">
+            <div className="flex flex-wrap bg-inputBg p-1 rounded-lg border border-borderBase gap-0.5">
               <button
                 type="button"
-                onClick={() => setEqualStakes(true)}
+                onClick={() => setStakeMode('equal')}
                 className={`px-3 py-1 rounded text-xs font-semibold transition-colors ${
-                  equalStakes ? 'bg-surface text-red-600 dark:text-red-400 shadow-sm' : 'text-textMuted hover:text-textMain'
+                  stakeMode === 'equal' ? 'bg-surface text-red-600 dark:text-red-400 shadow-sm' : 'text-textMuted hover:text-textMain'
                 }`}
               >
                 Equal (1:1)
               </button>
               <button
                 type="button"
-                onClick={() => setEqualStakes(false)}
+                onClick={() => setStakeMode('odds')}
                 className={`px-3 py-1 rounded text-xs font-semibold transition-colors ${
-                  !equalStakes ? 'bg-surface text-red-600 dark:text-red-400 shadow-sm' : 'text-textMuted hover:text-textMain'
+                  stakeMode === 'odds' ? 'bg-surface text-red-600 dark:text-red-400 shadow-sm' : 'text-textMuted hover:text-textMain'
+                }`}
+              >
+                Custom Odds
+              </button>
+              <button
+                type="button"
+                onClick={() => setStakeMode('custom')}
+                className={`px-3 py-1 rounded text-xs font-semibold transition-colors ${
+                  stakeMode === 'custom' ? 'bg-surface text-red-600 dark:text-red-400 shadow-sm' : 'text-textMuted hover:text-textMain'
                 }`}
               >
                 Custom Portions
@@ -542,24 +752,11 @@ export const NewVersusBetForm: React.FC<NewVersusBetFormProps> = ({
             </div>
           </div>
 
-          {equalStakes ? (
-            <div className="space-y-1">
-              <label className="text-xs font-bold text-textMuted uppercase">
-                Each Player Bets ({symbol})
-              </label>
-              <input
-                type="text"
-                inputMode="decimal"
-                value={stakeA}
-                onChange={(e) => handleNumericChange(e.target.value, setStakeA)}
-                className="w-full bg-inputBg border border-borderBase rounded-lg px-4 py-3 text-textMain font-bold focus:outline-none focus:border-red-500"
-              />
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {stakeMode === 'equal' ? (
+            <div className="space-y-3">
               <div className="space-y-1">
-                <label className="text-xs font-bold text-red-600 dark:text-red-400 uppercase">
-                  {playerA?.name || 'Player A'} Portion ({symbol})
+                <label className="text-xs font-bold text-textMuted uppercase">
+                  Each Player Bets ({symbol})
                 </label>
                 <input
                   type="text"
@@ -569,17 +766,137 @@ export const NewVersusBetForm: React.FC<NewVersusBetFormProps> = ({
                   className="w-full bg-inputBg border border-borderBase rounded-lg px-4 py-3 text-textMain font-bold focus:outline-none focus:border-red-500"
                 />
               </div>
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-orange-600 dark:text-orange-400 uppercase">
-                  {playerB?.name || 'Player B'} Portion ({symbol})
-                </label>
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  value={stakeB}
-                  onChange={(e) => handleNumericChange(e.target.value, setStakeB)}
-                  className="w-full bg-inputBg border border-borderBase rounded-lg px-4 py-3 text-textMain font-bold focus:outline-none focus:border-orange-500"
-                />
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold text-textMuted uppercase">
+                    {playerA?.name || 'Side A'} Custom Odds (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={oddsA}
+                    onChange={(e) => handleNumericChange(e.target.value, setOddsA)}
+                    placeholder="e.g. 2.00"
+                    className="w-full bg-inputBg border border-borderBase rounded-lg px-3 py-2 text-textMain text-sm font-mono focus:outline-none focus:border-red-500"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold text-textMuted uppercase">
+                    {playerB?.name || 'Side B'} Custom Odds (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={oddsB}
+                    onChange={(e) => handleNumericChange(e.target.value, setOddsB)}
+                    placeholder="e.g. 2.00"
+                    className="w-full bg-inputBg border border-borderBase rounded-lg px-3 py-2 text-textMain text-sm font-mono focus:outline-none focus:border-orange-500"
+                  />
+                </div>
+              </div>
+            </div>
+          ) : stakeMode === 'odds' ? (
+            <div className="space-y-3">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-red-600 dark:text-red-400 uppercase">
+                    {playerA?.name || 'Player A'} Stake ({symbol})
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={stakeA}
+                    onChange={(e) => handleNumericChange(e.target.value, setStakeA)}
+                    className="w-full bg-inputBg border border-borderBase rounded-lg px-4 py-3 text-textMain font-bold focus:outline-none focus:border-red-500"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-red-600 dark:text-red-400 uppercase">
+                    {playerA?.name || 'Player A'} Custom Odds (Decimal)
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={oddsA}
+                    onChange={(e) => handleNumericChange(e.target.value, setOddsA)}
+                    placeholder="e.g. 2.50"
+                    className="w-full bg-inputBg border border-borderBase rounded-lg px-4 py-3 text-textMain font-mono font-bold focus:outline-none focus:border-red-500"
+                  />
+                </div>
+              </div>
+              <p className="text-xs text-textMuted">
+                {playerB?.name || 'Player B'} automatically covers{' '}
+                <span className="font-mono font-bold text-orange-600 dark:text-orange-400">
+                  {symbol}{numStakeB.toFixed(2)}
+                </span>{' '}
+                to match those odds
+                {numStakeB > 0 && (
+                  <>
+                    {' '}
+                    (implied odds{' '}
+                    <span className="font-mono font-bold text-textMain">
+                      @{(1 + numStakeA / numStakeB).toFixed(2)}
+                    </span>
+                    ).
+                  </>
+                )}
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="space-y-2">
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-red-600 dark:text-red-400 uppercase">
+                    {playerA?.name || 'Player A'} Portion ({symbol})
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={stakeA}
+                    onChange={(e) => handleNumericChange(e.target.value, setStakeA)}
+                    className="w-full bg-inputBg border border-borderBase rounded-lg px-4 py-3 text-textMain font-bold focus:outline-none focus:border-red-500"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold text-textMuted uppercase">
+                    {playerA?.name || 'Side A'} Custom Odds (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={oddsA}
+                    onChange={(e) => handleNumericChange(e.target.value, setOddsA)}
+                    placeholder={numStakeA > 0 && numStakeB > 0 ? `Implied ${(1 + numStakeB / numStakeA).toFixed(2)}` : 'e.g. 2.50'}
+                    className="w-full bg-inputBg border border-borderBase rounded-lg px-3 py-2 text-textMain text-sm font-mono focus:outline-none focus:border-red-500"
+                  />
+                </div>
+              </div>
+              <div className="space-y-2">
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-orange-600 dark:text-orange-400 uppercase">
+                    {playerB?.name || 'Player B'} Portion ({symbol})
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={stakeB}
+                    onChange={(e) => handleNumericChange(e.target.value, setStakeB)}
+                    className="w-full bg-inputBg border border-borderBase rounded-lg px-4 py-3 text-textMain font-bold focus:outline-none focus:border-orange-500"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold text-textMuted uppercase">
+                    {playerB?.name || 'Side B'} Custom Odds (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={oddsB}
+                    onChange={(e) => handleNumericChange(e.target.value, setOddsB)}
+                    placeholder={numStakeA > 0 && numStakeB > 0 ? `Implied ${(1 + numStakeA / numStakeB).toFixed(2)}` : 'e.g. 1.67'}
+                    className="w-full bg-inputBg border border-borderBase rounded-lg px-3 py-2 text-textMain text-sm font-mono focus:outline-none focus:border-orange-500"
+                  />
+                </div>
               </div>
             </div>
           )}
@@ -591,7 +908,15 @@ export const NewVersusBetForm: React.FC<NewVersusBetFormProps> = ({
                 <Coins size={14} /> Total Duel Pot
               </div>
               <div className="text-xs text-textMuted">
-                {playerA?.name || 'Side A'} wins +{symbol}{numStakeB.toFixed(2)} · {playerB?.name || 'Side B'} wins +{symbol}{numStakeA.toFixed(2)}
+                {playerA?.name || 'Side A'} wins +{symbol}{numStakeB.toFixed(2)}
+                {parsedOddsA !== undefined && parsedOddsA >= 1 ? ` (@${parsedOddsA.toFixed(2)})` : ''}
+                {' · '}
+                {playerB?.name || 'Side B'} wins +{symbol}{numStakeA.toFixed(2)}
+                {stakeMode === 'odds' && numStakeB > 0
+                  ? ` (@${(1 + numStakeA / numStakeB).toFixed(2)})`
+                  : parsedOddsB !== undefined && parsedOddsB >= 1
+                    ? ` (@${parsedOddsB.toFixed(2)})`
+                    : ''}
               </div>
             </div>
             <div className="text-2xl font-bold text-red-600 dark:text-red-400 font-mono tabular-nums">
@@ -600,22 +925,86 @@ export const NewVersusBetForm: React.FC<NewVersusBetFormProps> = ({
           </div>
         </div>
 
+        {/* Queued Duels Preview */}
+        {!isEditing && queuedBets.length > 0 && (
+          <div className="p-4 rounded-xl bg-background border border-orange-500/30 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold uppercase tracking-wider text-orange-500">
+                Queued Bets in This Room ({queuedBets.length})
+              </span>
+              <span className="text-xs font-mono text-textMuted">
+                Total Queued Pots: {symbol}
+                {queuedBets.reduce((sum, b) => sum + b.sideA.stake + b.sideB.stake, 0).toFixed(2)}
+              </span>
+            </div>
+            <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+              {queuedBets.map((qb, idx) => {
+                const pA = players.find((p) => p.id === qb.sideA.playerId)?.name || 'Side A';
+                const pB = players.find((p) => p.id === qb.sideB.playerId)?.name || 'Side B';
+                return (
+                  <div
+                    key={qb.id}
+                    className="flex items-center justify-between gap-3 px-3 py-2 rounded-lg bg-surface border border-borderBase text-xs"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-bold text-textMain truncate">
+                        {idx + 1}. {qb.matchName}
+                        <span className="text-textMuted font-mono font-normal ml-2">{qb.date}</span>
+                      </div>
+                      <div className="text-[11px] text-textMuted truncate">
+                        {pA}: {qb.sideA.customMarket ? `${qb.sideA.customMarket} — ` : ''}{qb.sideA.selection} ({symbol}{qb.sideA.stake}{qb.sideA.odds ? ` @${qb.sideA.odds.toFixed(2)}` : ''}) vs {pB}: {qb.sideB.customMarket ? `${qb.sideB.customMarket} — ` : ''}{qb.sideB.selection} ({symbol}{qb.sideB.stake}{qb.sideB.odds ? ` @${qb.sideB.odds.toFixed(2)}` : ''})
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setQueuedBets((prev) => prev.filter((item) => item.id !== qb.id))}
+                      className="p-1.5 rounded text-textMuted hover:text-danger transition-colors shrink-0"
+                      title="Remove queued duel"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
         {/* Actions */}
-        <div className="flex justify-end gap-3 pt-2">
+        <div className="flex flex-wrap items-center justify-end gap-3 pt-2">
           <button
             type="button"
             onClick={onCancel}
-            className="px-6 py-2.5 rounded-lg border border-borderBase text-textMuted hover:bg-inputBg font-medium transition-colors"
+            disabled={saving}
+            className="px-6 py-2.5 rounded-lg border border-borderBase text-textMuted hover:bg-inputBg font-medium transition-colors disabled:opacity-50"
           >
             Cancel
           </button>
+          {!isEditing && (
+            <button
+              type="button"
+              onClick={handleQueueAnother}
+              disabled={saving}
+              className="px-5 py-2.5 rounded-lg border border-red-500/40 bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 font-bold flex items-center gap-1.5 transition-all disabled:opacity-50"
+            >
+              <Plus size={16} />
+              Add Another Bet
+            </button>
+          )}
           <button
             type="button"
             onClick={handleSubmit}
-            className="px-8 py-2.5 rounded-lg bg-gradient-to-r from-red-600 to-orange-500 hover:from-red-500 hover:to-orange-400 text-white font-bold flex items-center gap-2 transition-all shadow-lg shadow-red-600/25"
+            disabled={saving}
+            className="px-8 py-2.5 rounded-lg bg-gradient-to-r from-red-600 to-orange-500 hover:from-red-500 hover:to-orange-400 text-white font-bold flex items-center gap-2 transition-all shadow-lg shadow-red-600/25 disabled:opacity-50"
           >
             <Save size={18} />
-            {isEditing ? 'Update Duel' : 'Lock In Versus Bet'}
+            {saving
+              ? 'Saving...'
+              : isEditing
+                ? 'Update Duel'
+                : totalSubmitCount > 1
+                  ? `Lock In All (${totalSubmitCount}) Bets`
+                  : 'Lock In Versus Bet'}
           </button>
         </div>
       </div>

@@ -56,6 +56,8 @@ export const getDefaultSelectionForMarket = (market: BetType): string => {
       return '2-3 Goals';
     case BetType.OUTRIGHT:
       return 'Winner';
+    case BetType.CUSTOM:
+      return '';
     default:
       return 'Home';
   }
@@ -122,6 +124,7 @@ export const getSuggestedOppositeSelection = (market: BetType, selection: string
     case BetType.WINNING_MARGIN:
       return selection.startsWith('Home') ? selection.replace('Home', 'Away') : selection.replace('Away', 'Home');
     case BetType.OUTRIGHT:
+    case BetType.CUSTOM:
       return '';
     default:
       return selection;
@@ -130,6 +133,9 @@ export const getSuggestedOppositeSelection = (market: BetType, selection: string
 
 export const MarketOptionsList: React.FC = () => (
   <>
+    <optgroup label="Custom">
+      <option value={BetType.CUSTOM}>Custom Bet (Invent Your Own)</option>
+    </optgroup>
     <optgroup label="Outrights">
       <option value={BetType.OUTRIGHT}>Outrights</option>
     </optgroup>
@@ -193,6 +199,19 @@ export const SelectionControl: React.FC<SelectionControlProps> = ({
   onChange,
 }) => {
   const { home, away } = parseFixtureTeams(matchName);
+
+  if (market === BetType.CUSTOM) {
+    return (
+      <input
+        type="text"
+        value={selection}
+        maxLength={100}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder="Invent your pick (e.g. Saka scores a bicycle kick)..."
+        className="w-full bg-inputBg border border-borderBase rounded-lg px-3 py-2 text-textMain text-sm focus:outline-none focus:border-red-500"
+      />
+    );
+  }
 
   if (market === BetType.OUTRIGHT) {
     return (

@@ -141,11 +141,13 @@ service cloud.firestore {
     function isValidVersusSide(side) {
       return side is map &&
         side.keys().hasAll(['playerId', 'market', 'selection', 'stake', 'status']) &&
-        side.keys().hasOnly(['playerId', 'market', 'selection', 'stake', 'status', 'resultScore', 'notes']) &&
+        side.keys().hasOnly(['playerId', 'market', 'customMarket', 'selection', 'stake', 'odds', 'status', 'resultScore', 'notes']) &&
         isValidId(side.playerId) &&
         side.market is string && side.market.size() >= 1 && side.market.size() <= 50 &&
+        isOptionalString(side, 'customMarket', 60) &&
         side.selection is string && side.selection.size() >= 1 && side.selection.size() <= 100 &&
         side.stake is number && side.stake > 0 && side.stake <= 100000000 &&
+        isOptionalNumber(side, 'odds', 1, 1000000) &&
         side.status in ['PENDING', 'WON', 'LOST', 'VOID'] &&
         isOptionalString(side, 'resultScore', 40) &&
         isOptionalString(side, 'notes', 300);
