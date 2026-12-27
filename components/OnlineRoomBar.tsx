@@ -128,41 +128,41 @@ export const OnlineRoomBar: React.FC<OnlineRoomBarProps> = ({
 
   return (
     <>
-      <div className="mb-6 p-4 rounded-xl bg-surface border border-red-500/25">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
+      <div className="mb-4 sm:mb-6 px-3.5 py-3 sm:p-4 rounded-xl bg-surface border border-red-500/25">
+        <div className="flex items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <div className={`p-2 rounded-lg shrink-0 ${activeRoom ? 'bg-red-500/15 text-red-500' : 'bg-inputBg text-textMuted'}`}>
-              {activeRoom ? <Globe size={18} /> : <HardDrive size={18} />}
+              {activeRoom ? <Globe size={16} /> : <HardDrive size={16} />}
             </div>
 
             <div className="space-y-0.5 min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
+              <div className="flex items-center gap-1.5 flex-wrap">
                 <span className="text-sm font-bold text-textMain truncate">
-                  {activeRoom ? activeRoom.name : 'Local Versus (This Device Only)'}
+                  {activeRoom ? activeRoom.name : 'Local Versus'}
                 </span>
                 {activeRoom && (
                   <button
                     type="button"
                     onClick={handleCopyCode}
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-red-500/10 border border-red-500/30 text-red-600 dark:text-red-400 text-xs font-mono font-bold hover:bg-red-500/20 transition-colors"
+                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-red-500/10 border border-red-500/30 text-red-600 dark:text-red-400 text-[11px] font-mono font-bold hover:bg-red-500/20 transition-colors"
                     title="Copy room invite code to share with friends"
                   >
-                    Code: {activeRoom.code}
-                    {copied ? <Check size={12} /> : <Copy size={12} />}
+                    {activeRoom.code}
+                    {copied ? <Check size={11} /> : <Copy size={11} />}
                   </button>
                 )}
               </div>
-              <div className="text-xs text-textMuted flex items-center gap-2 flex-wrap">
+              <div className="text-[11px] sm:text-xs text-textMuted flex items-center gap-2">
                 {activeRoom ? (
                   <>
                     <span className="inline-flex items-center gap-1">
-                      <Users size={12} /> {memberCount} player{memberCount === 1 ? '' : 's'} synced live
+                      <Users size={11} /> {memberCount} player{memberCount === 1 ? '' : 's'}
                     </span>
                     <span aria-hidden="true" className="hidden sm:inline">·</span>
                     <span className="hidden sm:inline">Share code to invite friends</span>
                   </>
                 ) : (
-                  <span>Create or join an online room to duel friends across devices.</span>
+                  <span className="truncate">Tap Rooms to go online</span>
                 )}
               </div>
             </div>
@@ -171,11 +171,11 @@ export const OnlineRoomBar: React.FC<OnlineRoomBarProps> = ({
           <button
             type="button"
             onClick={() => openModal(roomLinks.length > 0 ? 'rooms' : 'create')}
-            className="px-3.5 py-2 rounded-lg bg-inputBg border border-red-500/30 hover:border-red-500 text-textMain text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+            className="px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-lg bg-inputBg border border-red-500/30 hover:border-red-500 text-textMain text-xs font-bold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
           >
-            <Users size={14} className="text-red-500" />
+            <Users size={13} className="text-red-500" />
             <span>Rooms</span>
-            <ChevronDown size={14} className="text-textMuted" />
+            <ChevronDown size={13} className="text-textMuted" />
           </button>
         </div>
       </div>

@@ -162,14 +162,14 @@ export const VersusDashboard: React.FC<VersusDashboardProps> = ({
   const summaryB = summaries.find((s) => s.player.id === effectiveB?.id);
 
   return (
-    <div className="space-y-8 animate-fade-in">
+    <div className="space-y-5 sm:space-y-8 animate-fade-in">
       {/* Head-to-Head Scoreboard Hero */}
       {effectiveA && effectiveB && (
-        <div className="bg-surface rounded-xl border border-red-500/30 p-6 space-y-5 shadow-lg shadow-red-950/10">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="bg-surface rounded-xl border border-red-500/30 p-4 sm:p-6 space-y-4 sm:space-y-5 shadow-lg shadow-red-950/10">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex items-center gap-2">
-              <Swords size={20} className="text-red-500" />
-              <h2 className="text-lg font-bold text-textMain">Head-to-Head Scoreboard</h2>
+              <Swords size={18} className="text-red-500" />
+              <h2 className="text-base sm:text-lg font-bold text-textMain">Head-to-Head Scoreboard</h2>
             </div>
             <div className="flex items-center gap-2">
               {players.length > 2 && (
@@ -198,51 +198,51 @@ export const VersusDashboard: React.FC<VersusDashboardProps> = ({
               <button
                 type="button"
                 onClick={onNewDuel}
-                className="px-3.5 py-1.5 rounded-lg bg-gradient-to-r from-red-600 to-orange-500 hover:from-red-500 hover:to-orange-400 text-white text-xs font-bold flex items-center gap-1.5 transition-all shadow-md shadow-red-600/25"
+                className="hidden md:flex px-3.5 py-1.5 rounded-lg bg-gradient-to-r from-red-600 to-orange-500 hover:from-red-500 hover:to-orange-400 text-white text-xs font-bold items-center gap-1.5 transition-all shadow-md shadow-red-600/25"
               >
                 <PlusCircle size={14} /> New Duel
               </button>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-11 gap-4 items-center">
+          <div className="grid grid-cols-2 md:grid-cols-11 gap-2.5 sm:gap-4 items-center">
             {/* Player A Box */}
-            <div className="md:col-span-4 bg-background p-4 rounded-xl border border-red-500/25 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-sm font-bold text-red-600 dark:text-red-400 truncate">{effectiveA.name}</span>
-                <span className="text-xs text-textMuted font-mono">{summaryA?.winRate.toFixed(0)}% Win</span>
+            <div className="order-2 md:order-1 md:col-span-4 bg-background p-3 sm:p-4 rounded-xl border border-red-500/25 space-y-1.5 sm:space-y-2 min-w-0">
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-xs sm:text-sm font-bold text-red-600 dark:text-red-400 truncate">{effectiveA.name}</span>
+                <span className="text-[10px] sm:text-xs text-textMuted font-mono shrink-0">{summaryA?.winRate.toFixed(0)}%</span>
               </div>
-              <div className="text-2xl font-bold text-textMain font-mono tabular-nums">
+              <div className="text-lg sm:text-2xl font-bold text-textMain font-mono tabular-nums truncate">
                 {symbol}{(summaryA?.currentBalance || 0).toFixed(2)}
               </div>
-              <div className="flex items-center justify-between text-xs text-textMuted pt-1 border-t border-borderBase/60">
-                <span>All-time Net</span>
-                <span className={`font-mono font-bold ${(summaryA?.netProfit || 0) >= 0 ? 'text-success' : 'text-danger'}`}>
+              <div className="flex items-center justify-between gap-1 text-[10px] sm:text-xs text-textMuted pt-1 border-t border-borderBase/60">
+                <span className="truncate">Net</span>
+                <span className={`font-mono font-bold shrink-0 ${(summaryA?.netProfit || 0) >= 0 ? 'text-success' : 'text-danger'}`}>
                   {(summaryA?.netProfit || 0) >= 0 ? '+' : ''}{symbol}{(summaryA?.netProfit || 0).toFixed(2)}
                 </span>
               </div>
             </div>
 
             {/* Center Tally */}
-            <div className="md:col-span-3 flex flex-col items-center justify-center text-center py-2 space-y-1">
-              <div className="text-xs font-bold text-red-500 uppercase tracking-wider">Duel Score</div>
-              <div className="text-3xl font-bold font-mono tabular-nums text-textMain">
-                {headToHead.winsA} <span className="text-red-500/60 text-xl">-</span> {headToHead.winsB}
+            <div className="order-1 md:order-2 col-span-2 md:col-span-3 flex md:flex-col items-center justify-center gap-2 md:gap-0 text-center py-1 md:py-2 space-y-0 md:space-y-1">
+              <div className="text-[11px] sm:text-xs font-bold text-red-500 uppercase tracking-wider">Duel Score</div>
+              <div className="text-2xl sm:text-3xl font-bold font-mono tabular-nums text-textMain">
+                {headToHead.winsA} <span className="text-red-500/60 text-lg sm:text-xl">-</span> {headToHead.winsB}
               </div>
             </div>
 
             {/* Player B Box */}
-            <div className="md:col-span-4 bg-background p-4 rounded-xl border border-orange-500/25 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-sm font-bold text-orange-600 dark:text-orange-400 truncate">{effectiveB.name}</span>
-                <span className="text-xs text-textMuted font-mono">{summaryB?.winRate.toFixed(0)}% Win</span>
+            <div className="order-3 md:col-span-4 bg-background p-3 sm:p-4 rounded-xl border border-orange-500/25 space-y-1.5 sm:space-y-2 min-w-0">
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-xs sm:text-sm font-bold text-orange-600 dark:text-orange-400 truncate">{effectiveB.name}</span>
+                <span className="text-[10px] sm:text-xs text-textMuted font-mono shrink-0">{summaryB?.winRate.toFixed(0)}%</span>
               </div>
-              <div className="text-2xl font-bold text-textMain font-mono tabular-nums">
+              <div className="text-lg sm:text-2xl font-bold text-textMain font-mono tabular-nums truncate">
                 {symbol}{(summaryB?.currentBalance || 0).toFixed(2)}
               </div>
-              <div className="flex items-center justify-between text-xs text-textMuted pt-1 border-t border-borderBase/60">
-                <span>All-time Net</span>
-                <span className={`font-mono font-bold ${(summaryB?.netProfit || 0) >= 0 ? 'text-success' : 'text-danger'}`}>
+              <div className="flex items-center justify-between gap-1 text-[10px] sm:text-xs text-textMuted pt-1 border-t border-borderBase/60">
+                <span className="truncate">Net</span>
+                <span className={`font-mono font-bold shrink-0 ${(summaryB?.netProfit || 0) >= 0 ? 'text-success' : 'text-danger'}`}>
                   {(summaryB?.netProfit || 0) >= 0 ? '+' : ''}{symbol}{(summaryB?.netProfit || 0).toFixed(2)}
                 </span>
               </div>
