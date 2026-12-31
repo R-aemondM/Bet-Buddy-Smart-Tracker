@@ -243,10 +243,28 @@ export const AdminScoreModal: React.FC<AdminScoreModalProps> = ({
     setStatus(draft.status);
     setHomeGoals(String(draft.homeGoals));
     setAwayGoals(String(draft.awayGoals));
-    setHtHome(typeof draft.htHomeGoals === 'number' ? String(draft.htHomeGoals) : '');
-    setHtAway(typeof draft.htAwayGoals === 'number' ? String(draft.htAwayGoals) : '');
-    if (typeof draft.htHomeGoals === 'number') setShowAdvanced(true);
-    setNotes(draft.notes || '');
+    setHtHome(
+      typeof draft.htHomeGoals === 'number'
+        ? String(draft.htHomeGoals)
+        : typeof existing?.htHomeGoals === 'number'
+          ? String(existing.htHomeGoals)
+          : ''
+    );
+    setHtAway(
+      typeof draft.htAwayGoals === 'number'
+        ? String(draft.htAwayGoals)
+        : typeof existing?.htAwayGoals === 'number'
+          ? String(existing.htAwayGoals)
+          : ''
+    );
+    setHomeCorners(typeof existing?.homeCorners === 'number' ? String(existing.homeCorners) : '');
+    setAwayCorners(typeof existing?.awayCorners === 'number' ? String(existing.awayCorners) : '');
+    setHomeCards(typeof existing?.homeCards === 'number' ? String(existing.homeCards) : '');
+    setAwayCards(typeof existing?.awayCards === 'number' ? String(existing.awayCards) : '');
+    setRedCard(existing?.redCard === true ? 'YES' : existing?.redCard === false ? 'NO' : 'UNSET');
+    setFirstScorer(existing?.firstTeamToScore || '');
+    setShowAdvanced(true);
+    setNotes(existing?.notes || draft.notes || '');
     setError(null);
     setFeedback(null);
   };
@@ -321,11 +339,11 @@ export const AdminScoreModal: React.FC<AdminScoreModalProps> = ({
         payload.htHomeGoals = Math.max(0, parseInt(htHome, 10) || 0);
         payload.htAwayGoals = Math.max(0, parseInt(htAway, 10) || 0);
       }
-      if (homeCorners !== '' && awayCorners !== '') {
+      if (homeCorners !== '' || awayCorners !== '') {
         payload.homeCorners = Math.max(0, parseInt(homeCorners, 10) || 0);
         payload.awayCorners = Math.max(0, parseInt(awayCorners, 10) || 0);
       }
-      if (homeCards !== '' && awayCards !== '') {
+      if (homeCards !== '' || awayCards !== '') {
         payload.homeCards = Math.max(0, parseInt(homeCards, 10) || 0);
         payload.awayCards = Math.max(0, parseInt(awayCards, 10) || 0);
       }
@@ -703,6 +721,9 @@ export const AdminScoreModal: React.FC<AdminScoreModalProps> = ({
                           : ''}
                         {typeof r.homeCards === 'number' && typeof r.awayCards === 'number'
                           ? ` · Cards ${r.homeCards}-${r.awayCards}`
+                          : ''}
+                        {typeof r.redCard === 'boolean'
+                          ? ` · ${r.redCard ? 'Red card' : 'No red card'}`
                           : ''}
                       </div>
                     </div>

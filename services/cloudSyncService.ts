@@ -5,6 +5,7 @@ import {
   getDoc,
   getDocs,
   limit,
+  onSnapshot,
   query,
   serverTimestamp,
   setDoc,
@@ -422,49 +423,80 @@ export async function deleteOnlineVersusBet(roomId: string, betId: string): Prom
 // ==========================================
 // Official Match Results (Admin Score Entry)
 // ==========================================
+const mapMatchResultDoc = (docSnap: { id: string; data: () => Record<string, any> }): MatchResult => {
+  const d = docSnap.data();
+  const updatedTs = d.updatedAt instanceof Timestamp ? d.updatedAt.toMillis() : undefined;
+  return {
+    id: String(d.id || docSnap.id),
+    fixtureId:
+      typeof d.fixtureId === 'string'
+        ? d.fixtureId
+        : String(d.id || docSnap.id).startsWith('fd_')
+          ? String(d.id || docSnap.id)
+          : undefined,
+    matchName: String(d.matchName),
+    homeTeam: String(d.homeTeam),
+    awayTeam: String(d.awayTeam),
+    league: typeof d.league === 'string' ? d.league : undefined,
+    date: String(d.date),
+    status: d.status === 'VOID' ? 'VOID' : 'FT',
+    homeGoals: Number(d.homeGoals ?? 0),
+    awayGoals: Number(d.awayGoals ?? 0),
+    htHomeGoals: typeof d.htHomeGoals === 'number' ? d.htHomeGoals : undefined,
+    htAwayGoals: typeof d.htAwayGoals === 'number' ? d.htAwayGoals : undefined,
+    homeCorners: typeof d.homeCorners === 'number' ? d.homeCorners : undefined,
+    awayCorners: typeof d.awayCorners === 'number' ? d.awayCorners : undefined,
+    homeCards: typeof d.homeCards === 'number' ? d.homeCards : undefined,
+    awayCards: typeof d.awayCards === 'number' ? d.awayCards : undefined,
+    redCard: typeof d.redCard === 'boolean' ? d.redCard : undefined,
+    firstTeamToScore:
+      d.firstTeamToScore === 'HOME' || d.firstTeamToScore === 'AWAY' || d.firstTeamToScore === 'NONE'
+        ? d.firstTeamToScore
+        : undefined,
+    notes: typeof d.notes === 'string' ? d.notes : undefined,
+    published: Boolean(d.published),
+    enteredBy: String(d.enteredBy || ''),
+    updatedAtMs: updatedTs,
+  };
+};
+
+const sortMatchResults = (items: MatchResult[]): MatchResult[] =>
+  [...items].sort((a, b) => (b.updatedAtMs || 0) - (a.updatedAtMs || 0) || b.date.localeCompare(a.date));
+
 export async function fetchPublishedMatchResults(): Promise<MatchResult[]> {
   const path = 'matchResults';
   try {
     const q = query(
       collection(db, path),
       where('published', '==', true),
-      limit(50)
+      limit(300)
     );
     const snap = await getDocs(q);
-    return snap.docs.map((docSnap) => {
-      const d = docSnap.data();
-      const updatedTs = d.updatedAt instanceof Timestamp ? d.updatedAt.toMillis() : undefined;
-      return {
-        id: String(d.id || docSnap.id),
-        fixtureId: typeof d.fixtureId === 'string' ? d.fixtureId : (String(d.id || docSnap.id).startsWith('fd_') ? String(d.id || docSnap.id) : undefined),
-        matchName: String(d.matchName),
-        homeTeam: String(d.homeTeam),
-        awayTeam: String(d.awayTeam),
-        league: typeof d.league === 'string' ? d.league : undefined,
-        date: String(d.date),
-        status: d.status === 'VOID' ? 'VOID' : 'FT',
-        homeGoals: Number(d.homeGoals ?? 0),
-        awayGoals: Number(d.awayGoals ?? 0),
-        htHomeGoals: typeof d.htHomeGoals === 'number' ? d.htHomeGoals : undefined,
-        htAwayGoals: typeof d.htAwayGoals === 'number' ? d.htAwayGoals : undefined,
-        homeCorners: typeof d.homeCorners === 'number' ? d.homeCorners : undefined,
-        awayCorners: typeof d.awayCorners === 'number' ? d.awayCorners : undefined,
-        homeCards: typeof d.homeCards === 'number' ? d.homeCards : undefined,
-        awayCards: typeof d.awayCards === 'number' ? d.awayCards : undefined,
-        redCard: typeof d.redCard === 'boolean' ? d.redCard : undefined,
-        firstTeamToScore:
-          d.firstTeamToScore === 'HOME' || d.firstTeamToScore === 'AWAY' || d.firstTeamToScore === 'NONE'
-            ? d.firstTeamToScore
-            : undefined,
-        notes: typeof d.notes === 'string' ? d.notes : undefined,
-        published: Boolean(d.published),
-        enteredBy: String(d.enteredBy || ''),
-        updatedAtMs: updatedTs,
-      };
-    });
+    return sortMatchResults(snap.docs.map(mapMatchResultDoc));
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
   }
+}
+
+export function subscribePublishedMatchResults(
+  onResults: (results: MatchResult[]) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  const q = query(
+    collection(db, 'matchResults'),
+    where('published', '==', true),
+    limit(300)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      onResults(sortMatchResults(snap.docs.map(mapMatchResultDoc)));
+    },
+    (error) => {
+      if (onError) onError(error);
+      else console.error('matchResults live sync error:', error);
+    }
+  );
 }
 
 export async function publishMatchResult(

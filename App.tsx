@@ -33,6 +33,7 @@ import {
   saveOnlineVersusBet,
   saveSoloSlipToCloud,
   saveUserProfile,
+  subscribePublishedMatchResults,
   updateRoomMemberInCloud,
 } from './services/cloudSyncService';
 import { Slip, SlipStatus, Stats, Currency, CURRENCY_SYMBOLS, Leg, LegStatus, VersusPlayer, VersusBet, VersusBetStatus, calculateVersusStatus, calculateVersusPlayerBalance, getPlayerNetForBet } from './types';
@@ -325,6 +326,19 @@ const App: React.FC = () => {
       }
     );
     return unsubscribe;
+  }, [authReady, user?.uid]);
+
+  // Live sync for published Official Match Results (so confirmed bookings, cards, and scores reach all devices immediately)
+  useEffect(() => {
+    if (!authReady || !user) return;
+    return subscribePublishedMatchResults(
+      (results) => {
+        setMatchResults(results);
+      },
+      (error) => {
+        console.warn('Could not subscribe to matchResults:', error);
+      }
+    );
   }, [authReady, user?.uid]);
 
   // Live sync for active Online Versus Room (members + duels)
@@ -848,6 +862,32 @@ const App: React.FC = () => {
     return { soloGraded: soloRes.gradedLegCount, versusGraded: vRes.gradedSideCount };
   };
 
+  // Automatically confirm pending bets on user devices whenever published results arrive or update
+  const autoGradingBusyRef = React.useRef(false);
+  useEffect(() => {
+    if (!authReady || !user || matchResults.length === 0 || autoGradingBusyRef.current) return;
+    const soloPreview = applyMatchResultsToSlips(slips, matchResults);
+    const versusPreview = applyMatchResultsToVersusBets(effectiveVersusBets, matchResults);
+    if (soloPreview.changedIds.length === 0 && versusPreview.changedIds.length === 0) return;
+
+    autoGradingBusyRef.current = true;
+    (async () => {
+      try {
+        const counts = await applyResultsList(matchResults);
+        if (counts.soloGraded > 0 || counts.versusGraded > 0) {
+          showToast(
+            `Confirmed ${counts.soloGraded} solo leg${counts.soloGraded === 1 ? '' : 's'} & ${counts.versusGraded} versus pick${counts.versusGraded === 1 ? '' : 's'} from official results.`
+          );
+        }
+      } catch (err) {
+        console.warn('Auto-grading from published results failed:', err);
+      } finally {
+        autoGradingBusyRef.current = false;
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authReady, user?.uid, matchResults, slips, effectiveVersusBets, activeRoom?.id]);
+
   const handleSyncOfficialResults = async () => {
     if (!user) {
       signInWithGoogle();
@@ -913,19 +953,42 @@ const App: React.FC = () => {
         updatedAtMs: Date.now(),
       }));
 
+      // Preserve any admin-entered corners/cards/redCard stats when merging API FT scores
+      const mergeWithExisting = (apiResItem: MatchResult, existing?: MatchResult): MatchResult => {
+        if (!existing) return apiResItem;
+        return {
+          ...existing,
+          ...apiResItem,
+          htHomeGoals: apiResItem.htHomeGoals ?? existing.htHomeGoals,
+          htAwayGoals: apiResItem.htAwayGoals ?? existing.htAwayGoals,
+          homeCorners: existing.homeCorners,
+          awayCorners: existing.awayCorners,
+          homeCards: existing.homeCards,
+          awayCards: existing.awayCards,
+          redCard: existing.redCard,
+          firstTeamToScore: existing.firstTeamToScore,
+          notes: existing.notes || apiResItem.notes,
+        };
+      };
+
+      const mergedById = new Map<string, MatchResult>();
+      matchResults.forEach(r => mergedById.set(r.id, r));
+      readyResults.forEach(r => {
+        const existing = mergedById.get(r.id);
+        mergedById.set(r.id, mergeWithExisting(r, existing));
+      });
+      const mergedList = Array.from(mergedById.values());
+
       // If signed in as admin, publish newly fetched scores to Firebase for everyone
       if (isAdmin && user) {
         for (const m of matched) {
           const existsAlready = matchResults.some(r => r.id === m.id);
           await publishMatchResult({ ...m, fixtureId: m.fixtureId || m.id, published: true }, user.uid, existsAlready).catch(() => {});
         }
-        setMatchResults(prev => {
-          const ids = new Set(readyResults.map(r => r.id));
-          return [...readyResults, ...prev.filter(r => !ids.has(r.id))];
-        });
+        setMatchResults(mergedList);
       }
 
-      const counts = await applyResultsList([...readyResults, ...matchResults]);
+      const counts = await applyResultsList(mergedList);
       if (counts.soloGraded === 0 && counts.versusGraded === 0) {
         if (!silent) {
           showToast(

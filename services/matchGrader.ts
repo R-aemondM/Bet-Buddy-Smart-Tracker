@@ -534,6 +534,61 @@ export const calculateSlipStatusFromLegs = (legs: Leg[]): SlipStatus => {
   return SlipStatus.WON;
 };
 
+const findAllMatchingResults = (
+  fixtureId: string | undefined,
+  matchName: string,
+  date: string,
+  results: MatchResult[]
+): MatchResult[] => {
+  const matches = results.filter((r) => {
+    if (!r.published) return false;
+    if (fixtureId && (r.id === fixtureId || r.fixtureId === fixtureId)) {
+      return true;
+    }
+    return doesFixtureMatchResult(matchName, date, r);
+  });
+  // Prefer most recently updated results first so admin updates win over older snapshots
+  return matches.sort((a, b) => (b.updatedAtMs || 0) - (a.updatedAtMs || 0));
+};
+
+const gradeWithMatchingResults = (
+  market: BetType,
+  selection: string,
+  matches: MatchResult[]
+): { graded: GradeOutcome; source: MatchResult } | null => {
+  if (matches.length === 0) return null;
+
+  // First try each matching result directly (most recent first)
+  for (const m of matches) {
+    const graded = gradeMarketSelection(market, selection, m);
+    if (graded) return { graded, source: m };
+  }
+
+  // If no single doc had all stats (e.g. API doc has goals while manual admin doc has cards/corners),
+  // build a merged view taking the newest defined value for each stat field.
+  if (matches.length > 1) {
+    const base = matches[0];
+    const merged: MatchResult = { ...base };
+    for (const m of matches) {
+      if (merged.htHomeGoals === undefined && typeof m.htHomeGoals === 'number') merged.htHomeGoals = m.htHomeGoals;
+      if (merged.htAwayGoals === undefined && typeof m.htAwayGoals === 'number') merged.htAwayGoals = m.htAwayGoals;
+      if (merged.homeCorners === undefined && typeof m.homeCorners === 'number') merged.homeCorners = m.homeCorners;
+      if (merged.awayCorners === undefined && typeof m.awayCorners === 'number') merged.awayCorners = m.awayCorners;
+      if (merged.homeCards === undefined && typeof m.homeCards === 'number') merged.homeCards = m.homeCards;
+      if (merged.awayCards === undefined && typeof m.awayCards === 'number') merged.awayCards = m.awayCards;
+      if (merged.redCard === undefined && typeof m.redCard === 'boolean') merged.redCard = m.redCard;
+      if (!merged.firstTeamToScore && m.firstTeamToScore) merged.firstTeamToScore = m.firstTeamToScore;
+    }
+    const graded = gradeMarketSelection(market, selection, merged);
+    if (graded) {
+      const adminMatch = matches.find((m) => !m.id.startsWith('fd_'));
+      return { graded, source: adminMatch || base };
+    }
+  }
+
+  return null;
+};
+
 export const applyMatchResultsToSlips = (
   slips: Slip[],
   results: MatchResult[]
@@ -547,21 +602,14 @@ export const applyMatchResultsToSlips = (
     let slipChanged = false;
     const newLegs = slip.legs.map((leg) => {
       if (leg.status !== LegStatus.PENDING) return leg;
-      const matched = results.find((r) => {
-        if (!r.published) return false;
-        if (leg.fixtureId && (r.id === leg.fixtureId || r.fixtureId === leg.fixtureId)) {
-          return true;
-        }
-        return doesFixtureMatchResult(leg.matchName, leg.date, r);
-      });
-      if (!matched) return leg;
+      const matches = findAllMatchingResults(leg.fixtureId, leg.matchName, leg.date, results);
+      const outcome = gradeWithMatchingResults(leg.type, leg.selection, matches);
+      if (!outcome) return leg;
 
-      const graded = gradeMarketSelection(leg.type, leg.selection, matched);
-      if (!graded) return leg;
-
+      const { graded, source } = outcome;
       slipChanged = true;
       gradedLegCount += 1;
-      const sourceLabel = matched.id.startsWith('fd_') ? 'Official API' : 'Admin result';
+      const sourceLabel = source.id.startsWith('fd_') ? 'Official API' : 'Admin result';
       return {
         ...leg,
         status: graded.status,
@@ -591,32 +639,37 @@ export const applyMatchResultsToVersusBets = (
 
   const updatedBets = bets.map((bet) => {
     if (bet.status !== VersusBetStatus.PENDING) return bet;
-    const matched = results.find((r) => {
-      if (!r.published) return false;
-      if (bet.fixtureId && (r.id === bet.fixtureId || r.fixtureId === bet.fixtureId)) {
-        return true;
-      }
-      return doesFixtureMatchResult(bet.matchName, bet.date, r);
-    });
-    if (!matched) return bet;
+    const matches = findAllMatchingResults(bet.fixtureId, bet.matchName, bet.date, results);
+    if (matches.length === 0) return bet;
 
-    const sourceLabel = matched.id.startsWith('fd_') ? 'Official API' : 'Admin result';
     let sideA = bet.sideA;
     let sideB = bet.sideB;
     let changed = false;
 
     if (sideA.status === LegStatus.PENDING) {
-      const gA = gradeMarketSelection(sideA.market, sideA.selection, matched);
-      if (gA) {
-        sideA = { ...sideA, status: gA.status, resultScore: gA.score, notes: `${gA.reason} (${sourceLabel})` };
+      const outcomeA = gradeWithMatchingResults(sideA.market, sideA.selection, matches);
+      if (outcomeA) {
+        const sourceLabel = outcomeA.source.id.startsWith('fd_') ? 'Official API' : 'Admin result';
+        sideA = {
+          ...sideA,
+          status: outcomeA.graded.status,
+          resultScore: outcomeA.graded.score,
+          notes: `${outcomeA.graded.reason} (${sourceLabel})`,
+        };
         changed = true;
         gradedSideCount += 1;
       }
     }
     if (sideB.status === LegStatus.PENDING) {
-      const gB = gradeMarketSelection(sideB.market, sideB.selection, matched);
-      if (gB) {
-        sideB = { ...sideB, status: gB.status, resultScore: gB.score, notes: `${gB.reason} (${sourceLabel})` };
+      const outcomeB = gradeWithMatchingResults(sideB.market, sideB.selection, matches);
+      if (outcomeB) {
+        const sourceLabel = outcomeB.source.id.startsWith('fd_') ? 'Official API' : 'Admin result';
+        sideB = {
+          ...sideB,
+          status: outcomeB.graded.status,
+          resultScore: outcomeB.graded.score,
+          notes: `${outcomeB.graded.reason} (${sourceLabel})`,
+        };
         changed = true;
         gradedSideCount += 1;
       }
