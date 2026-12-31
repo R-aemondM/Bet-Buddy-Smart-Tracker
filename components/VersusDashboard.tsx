@@ -162,94 +162,156 @@ export const VersusDashboard: React.FC<VersusDashboardProps> = ({
   const summaryB = summaries.find((s) => s.player.id === effectiveB?.id);
 
   return (
-    <div className="space-y-5 sm:space-y-8 animate-fade-in">
-      {/* Head-to-Head Scoreboard Hero */}
-      {effectiveA && effectiveB && (
-        <div className="bg-surface rounded-xl border border-red-500/30 p-4 sm:p-6 space-y-4 sm:space-y-5 shadow-lg shadow-red-950/10">
-          <div className="flex flex-wrap items-center justify-between gap-2.5">
-            <div className="flex items-center gap-2">
-              <Swords size={18} className="text-red-500" />
-              <h2 className="text-base sm:text-lg font-bold text-textMain">Head-to-Head Scoreboard</h2>
-            </div>
-            <div className="flex items-center gap-2">
-              {players.length > 2 && (
-                <div className="flex items-center gap-1.5 text-xs">
-                  <select
-                    value={effectiveA.id}
-                    onChange={(e) => setFocusAId(e.target.value)}
-                    className="bg-inputBg border border-borderBase rounded-lg px-2 py-1 text-textMain font-medium focus:outline-none focus:border-red-500"
-                  >
-                    {players.map((p) => (
-                      <option key={p.id} value={p.id}>{p.name}</option>
-                    ))}
-                  </select>
-                  <span className="text-red-500 font-bold">vs</span>
-                  <select
-                    value={effectiveB.id}
-                    onChange={(e) => setFocusBId(e.target.value)}
-                    className="bg-inputBg border border-borderBase rounded-lg px-2 py-1 text-textMain font-medium focus:outline-none focus:border-red-500"
-                  >
-                    {players.map((p) => (
-                      <option key={p.id} value={p.id}>{p.name}</option>
-                    ))}
-                  </select>
-                </div>
-              )}
-              <button
-                type="button"
-                onClick={onNewDuel}
-                className="hidden md:flex px-3.5 py-1.5 rounded-lg bg-gradient-to-r from-red-600 to-orange-500 hover:from-red-500 hover:to-orange-400 text-white text-xs font-bold items-center gap-1.5 transition-all shadow-md shadow-red-600/25"
-              >
-                <PlusCircle size={14} /> New Duel
-              </button>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 md:grid-cols-11 gap-2.5 sm:gap-4 items-center">
-            {/* Player A Box */}
-            <div className="order-2 md:order-1 md:col-span-4 bg-background p-3 sm:p-4 rounded-xl border border-red-500/25 space-y-1.5 sm:space-y-2 min-w-0">
-              <div className="flex items-center justify-between gap-1">
-                <span className="text-xs sm:text-sm font-bold text-red-600 dark:text-red-400 truncate">{effectiveA.name}</span>
-                <span className="text-[10px] sm:text-xs text-textMuted font-mono shrink-0">{summaryA?.winRate.toFixed(0)}%</span>
-              </div>
-              <div className="text-lg sm:text-2xl font-bold text-textMain font-mono tabular-nums truncate">
-                {symbol}{(summaryA?.currentBalance || 0).toFixed(2)}
-              </div>
-              <div className="flex items-center justify-between gap-1 text-[10px] sm:text-xs text-textMuted pt-1 border-t border-borderBase/60">
-                <span className="truncate">Net</span>
-                <span className={`font-mono font-bold shrink-0 ${(summaryA?.netProfit || 0) >= 0 ? 'text-success' : 'text-danger'}`}>
-                  {(summaryA?.netProfit || 0) >= 0 ? '+' : ''}{symbol}{(summaryA?.netProfit || 0).toFixed(2)}
-                </span>
-              </div>
-            </div>
-
-            {/* Center Tally */}
-            <div className="order-1 md:order-2 col-span-2 md:col-span-3 flex md:flex-col items-center justify-center gap-2 md:gap-0 text-center py-1 md:py-2 space-y-0 md:space-y-1">
-              <div className="text-[11px] sm:text-xs font-bold text-red-500 uppercase tracking-wider">Duel Score</div>
-              <div className="text-2xl sm:text-3xl font-bold font-mono tabular-nums text-textMain">
-                {headToHead.winsA} <span className="text-red-500/60 text-lg sm:text-xl">-</span> {headToHead.winsB}
-              </div>
-            </div>
-
-            {/* Player B Box */}
-            <div className="order-3 md:col-span-4 bg-background p-3 sm:p-4 rounded-xl border border-orange-500/25 space-y-1.5 sm:space-y-2 min-w-0">
-              <div className="flex items-center justify-between gap-1">
-                <span className="text-xs sm:text-sm font-bold text-orange-600 dark:text-orange-400 truncate">{effectiveB.name}</span>
-                <span className="text-[10px] sm:text-xs text-textMuted font-mono shrink-0">{summaryB?.winRate.toFixed(0)}%</span>
-              </div>
-              <div className="text-lg sm:text-2xl font-bold text-textMain font-mono tabular-nums truncate">
-                {symbol}{(summaryB?.currentBalance || 0).toFixed(2)}
-              </div>
-              <div className="flex items-center justify-between gap-1 text-[10px] sm:text-xs text-textMuted pt-1 border-t border-borderBase/60">
-                <span className="truncate">Net</span>
-                <span className={`font-mono font-bold shrink-0 ${(summaryB?.netProfit || 0) >= 0 ? 'text-success' : 'text-danger'}`}>
-                  {(summaryB?.netProfit || 0) >= 0 ? '+' : ''}{symbol}{(summaryB?.netProfit || 0).toFixed(2)}
-                </span>
-              </div>
-            </div>
-          </div>
+    <div className="space-y-5 sm:space-y-7 animate-fade-in">
+      {/* Head-to-Head Scoreboard */}
+      {players.length < 2 && (
+        <div className="bg-surface rounded-xl border border-borderBase px-5 py-6 text-center space-y-1.5">
+          <h2 className="text-sm font-semibold text-textMain">Head-to-Head</h2>
+          <p className="text-xs text-textMuted">
+            Add at least two players below to track duels and head-to-head scores.
+          </p>
         </div>
       )}
+      {effectiveA && effectiveB && effectiveA.id !== effectiveB.id && (() => {
+        const pctA = headToHead.totalDuels > 0 ? (headToHead.winsA / headToHead.totalDuels) * 100 : 0;
+        const pctP = headToHead.totalDuels > 0 ? (headToHead.pushes / headToHead.totalDuels) * 100 : 0;
+        const pctB = headToHead.totalDuels > 0 ? (headToHead.winsB / headToHead.totalDuels) * 100 : 0;
+        const aLeading = headToHead.winsA > headToHead.winsB;
+        const bLeading = headToHead.winsB > headToHead.winsA;
+        const netA = summaryA?.netProfit || 0;
+        const netB = summaryB?.netProfit || 0;
+
+        return (
+          <div className="bg-surface rounded-xl border border-borderBase overflow-hidden">
+            {/* Panel Header */}
+            <div className="px-4 py-2.5 sm:px-6 sm:py-3 border-b border-borderBase flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2 min-w-0">
+                <h2 className="text-sm sm:text-base font-semibold text-textMain whitespace-nowrap">Head-to-Head</h2>
+                <span className="text-xs text-textMuted font-mono tabular-nums truncate">
+                  · {headToHead.totalDuels} {headToHead.totalDuels === 1 ? 'duel' : 'duels'}
+                </span>
+              </div>
+              <div className="flex items-center gap-2.5 shrink-0">
+                {players.length > 2 && (
+                  <div className="flex items-center gap-1.5 text-xs">
+                    <select
+                      value={effectiveA.id}
+                      onChange={(e) => setFocusAId(e.target.value)}
+                      className="bg-inputBg border border-borderBase rounded-md px-2 py-1 text-textMain font-medium focus:outline-none focus:border-red-500 max-w-[100px] sm:max-w-[130px] truncate"
+                    >
+                      {players.map((p) => (
+                        <option key={p.id} value={p.id}>{p.name}</option>
+                      ))}
+                    </select>
+                    <span className="text-textMuted">vs</span>
+                    <select
+                      value={effectiveB.id}
+                      onChange={(e) => setFocusBId(e.target.value)}
+                      className="bg-inputBg border border-borderBase rounded-md px-2 py-1 text-textMain font-medium focus:outline-none focus:border-red-500 max-w-[100px] sm:max-w-[130px] truncate"
+                    >
+                      {players.map((p) => (
+                        <option key={p.id} value={p.id}>{p.name}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={onNewDuel}
+                  className="hidden md:flex px-3.5 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold items-center gap-1.5 transition-colors whitespace-nowrap"
+                >
+                  <PlusCircle size={14} /> New Duel
+                </button>
+              </div>
+            </div>
+
+            {/* Symmetrical Matchup Band */}
+            <div className="px-4 py-5 sm:px-8 sm:py-6 grid grid-cols-[1fr_auto_1fr] items-center gap-3 sm:gap-8">
+              {/* Player A */}
+              <div className="min-w-0 text-left">
+                <div className="text-xs font-medium text-red-600 dark:text-red-400 mb-0.5">Side A</div>
+                <div className="text-base sm:text-xl font-semibold text-textMain truncate leading-tight">
+                  {effectiveA.name}
+                </div>
+                <div className="text-[11px] sm:text-xs text-textMuted font-mono tabular-nums mt-1">
+                  {headToHead.winsA}W
+                </div>
+              </div>
+
+              {/* Center Score */}
+              <div className="flex flex-col items-center justify-center text-center shrink-0 px-1 sm:px-4">
+                <div className="font-display text-4xl sm:text-6xl font-bold tabular-nums leading-none tracking-tight flex items-center gap-2 sm:gap-3">
+                  <span className={aLeading ? 'text-red-600 dark:text-red-400' : 'text-textMain'}>
+                    {headToHead.winsA}
+                  </span>
+                  <span className="text-textMuted/50 font-normal text-2xl sm:text-4xl">–</span>
+                  <span className={bLeading ? 'text-orange-600 dark:text-orange-400' : 'text-textMain'}>
+                    {headToHead.winsB}
+                  </span>
+                </div>
+                <div className="text-[11px] text-textMuted font-mono tabular-nums mt-1.5 whitespace-nowrap">
+                  {headToHead.pushes > 0
+                    ? `${headToHead.pushes} ${headToHead.pushes === 1 ? 'draw' : 'draws'}`
+                    : headToHead.totalDuels === 0
+                      ? 'No results yet'
+                      : headToHead.winsA === headToHead.winsB
+                        ? 'All square'
+                        : `${headToHead.netA >= 0 ? effectiveA.name : effectiveB.name} +${symbol}${Math.abs(headToHead.netA).toFixed(0)}`}
+                </div>
+              </div>
+
+              {/* Player B */}
+              <div className="min-w-0 text-right">
+                <div className="text-xs font-medium text-orange-600 dark:text-orange-400 mb-0.5">Side B</div>
+                <div className="text-base sm:text-xl font-semibold text-textMain truncate leading-tight">
+                  {effectiveB.name}
+                </div>
+                <div className="text-[11px] sm:text-xs text-textMuted font-mono tabular-nums mt-1">
+                  {headToHead.winsB}W
+                </div>
+              </div>
+            </div>
+
+            {/* Thin Split Rivalry Bar */}
+            <div className="h-[3px] w-full bg-borderBase flex overflow-hidden">
+              {headToHead.totalDuels > 0 && (
+                <>
+                  <div className="h-full bg-red-600 transition-all duration-300" style={{ width: `${pctA}%` }} />
+                  <div className="h-full bg-textMuted/35 transition-all duration-300" style={{ width: `${pctP}%` }} />
+                  <div className="h-full bg-orange-500 transition-all duration-300" style={{ width: `${pctB}%` }} />
+                </>
+              )}
+            </div>
+
+            {/* Mirrored Balance Strip */}
+            <div className="grid grid-cols-2 divide-x divide-borderBase bg-inputBg/40">
+              <div className="px-4 py-3 sm:px-8 sm:py-3.5 min-w-0 text-left">
+                <div className="text-[11px] text-textMuted font-medium mb-0.5">Balance</div>
+                <div className="flex items-baseline justify-between gap-2 flex-wrap">
+                  <span className="font-display text-2xl sm:text-3xl font-bold text-textMain tabular-nums leading-none">
+                    {symbol}{(summaryA?.currentBalance || 0).toFixed(2)}
+                  </span>
+                  <span className={`text-[11px] sm:text-xs font-mono font-semibold tabular-nums ${netA >= 0 ? 'text-success' : 'text-danger'}`}>
+                    {netA >= 0 ? '+' : ''}{symbol}{netA.toFixed(2)}
+                  </span>
+                </div>
+              </div>
+
+              <div className="px-4 py-3 sm:px-8 sm:py-3.5 min-w-0 text-right">
+                <div className="text-[11px] text-textMuted font-medium mb-0.5">Balance</div>
+                <div className="flex items-baseline justify-between gap-2 flex-wrap flex-row-reverse">
+                  <span className="font-display text-2xl sm:text-3xl font-bold text-textMain tabular-nums leading-none">
+                    {symbol}{(summaryB?.currentBalance || 0).toFixed(2)}
+                  </span>
+                  <span className={`text-[11px] sm:text-xs font-mono font-semibold tabular-nums ${netB >= 0 ? 'text-success' : 'text-danger'}`}>
+                    {netB >= 0 ? '+' : ''}{symbol}{netB.toFixed(2)}
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Summary Stat Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -314,22 +376,20 @@ export const VersusDashboard: React.FC<VersusDashboardProps> = ({
 
         {/* Separate Balances Panel */}
         <div className="space-y-4">
-          <div className="bg-surface p-6 rounded-xl border border-borderBase space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-textMain font-bold flex items-center gap-2">
-                <Users size={18} className="text-red-500" /> Player Balances
-              </h3>
+          <div className="bg-surface rounded-xl border border-borderBase overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-borderBase flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-textMain">Players</h3>
               <button
                 type="button"
                 onClick={() => setShowAddFriend(!showAddFriend)}
-                className="text-xs font-bold text-red-600 dark:text-red-400 hover:underline flex items-center gap-1"
+                className="text-xs font-medium text-red-600 dark:text-red-400 hover:underline flex items-center gap-1"
               >
-                <UserPlus size={13} /> Add Friend
+                <UserPlus size={13} /> Add friend
               </button>
             </div>
 
             {showAddFriend && (
-              <div className="flex gap-2">
+              <div className="px-5 py-3 border-b border-borderBase flex gap-2 bg-inputBg/50">
                 <input
                   type="text"
                   value={newFriendName}
@@ -337,25 +397,30 @@ export const VersusDashboard: React.FC<VersusDashboardProps> = ({
                   onKeyDown={(e) => e.key === 'Enter' && handleCreateFriend()}
                   placeholder="Friend's name..."
                   autoFocus
-                  className="flex-1 bg-inputBg border border-red-500 rounded-lg px-3 py-1.5 text-sm text-textMain focus:outline-none"
+                  className="flex-1 bg-inputBg border border-borderBase rounded-lg px-3 py-1.5 text-sm text-textMain focus:outline-none focus:border-red-500"
                 />
                 <button
                   type="button"
                   onClick={handleCreateFriend}
-                  className="bg-red-600 text-white px-3 py-1.5 rounded-lg text-xs font-bold hover:bg-red-500 transition-colors"
+                  className="bg-red-600 text-white px-3 py-1.5 rounded-lg text-xs font-semibold hover:bg-red-700 transition-colors"
                 >
                   Add
                 </button>
               </div>
             )}
 
-            <div className="space-y-3">
+            <div className="divide-y divide-borderBase">
+              {summaries.length === 0 && (
+                <div className="px-5 py-6 text-center text-xs text-textMuted">
+                  No players yet. Add players or join an online room.
+                </div>
+              )}
               {summaries.map((s) => {
                 const isEditing = editingPlayerId === s.player.id;
                 return (
                   <div
                     key={s.player.id}
-                    className="p-3.5 rounded-lg bg-background border border-borderBase space-y-2"
+                    className="px-5 py-3.5 space-y-1.5"
                   >
                     {isEditing ? (
                       <div className="space-y-2">

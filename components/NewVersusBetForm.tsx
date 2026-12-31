@@ -27,7 +27,7 @@ interface NewVersusBetFormProps {
   availableLeagues: string[];
   onSave: (bet: VersusBet) => void;
   onSaveMany?: (bets: VersusBet[]) => Promise<void> | void;
-  onAddPlayer: (name: string) => VersusPlayer;
+  onAddPlayer: (name: string) => VersusPlayer | null;
   onCancel: () => void;
 }
 
@@ -181,10 +181,12 @@ export const NewVersusBetForm: React.FC<NewVersusBetFormProps> = ({
     const trimmed = newFriendName.trim();
     if (!trimmed) return;
     const created = onAddPlayer(trimmed);
-    if (addingFriendFor === 'A') {
-      setPlayerAId(created.id);
-    } else if (addingFriendFor === 'B') {
-      setPlayerBId(created.id);
+    if (created) {
+      if (addingFriendFor === 'A') {
+        setPlayerAId(created.id);
+      } else if (addingFriendFor === 'B') {
+        setPlayerBId(created.id);
+      }
     }
     setNewFriendName('');
     setAddingFriendFor(null);
@@ -995,7 +997,7 @@ export const NewVersusBetForm: React.FC<NewVersusBetFormProps> = ({
             type="button"
             onClick={handleSubmit}
             disabled={saving}
-            className="px-8 py-2.5 rounded-lg bg-gradient-to-r from-red-600 to-orange-500 hover:from-red-500 hover:to-orange-400 text-white font-bold flex items-center gap-2 transition-all shadow-lg shadow-red-600/25 disabled:opacity-50"
+            className="px-7 py-2.5 rounded-lg bg-red-600 hover:bg-red-700 text-white font-semibold text-sm flex items-center gap-2 transition-colors disabled:opacity-50"
           >
             <Save size={18} />
             {saving

@@ -53,8 +53,8 @@ const DEFAULT_LEAGUES = [
 const STARTING_BALANCE = 1000;
 
 const DEFAULT_VERSUS_PLAYERS: VersusPlayer[] = [
-  { id: 'p1', name: 'You', startingBalance: STARTING_BALANCE, color: '#dc2626' },
-  { id: 'p2', name: 'Friend', startingBalance: STARTING_BALANCE, color: '#f97316' },
+  { id: 'p1', name: 'Player 1', startingBalance: STARTING_BALANCE, color: '#dc2626' },
+  { id: 'p2', name: 'Player 2', startingBalance: STARTING_BALANCE, color: '#f97316' },
 ];
 
 const VERSUS_COLORS = ['#dc2626', '#f97316', '#10b981', '#ec4899', '#8b5cf6'];
@@ -152,7 +152,13 @@ const App: React.FC = () => {
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length >= 2) return parsed;
+        if (Array.isArray(parsed) && parsed.length >= 2) {
+          return parsed.map((p: any) => {
+            if (p?.id === 'p1' && p?.name === 'You') return { ...p, name: 'Player 1' };
+            if (p?.id === 'p2' && p?.name === 'Friend') return { ...p, name: 'Player 2' };
+            return p;
+          });
+        }
       } catch {}
     }
     return DEFAULT_VERSUS_PLAYERS;
@@ -735,10 +741,10 @@ const App: React.FC = () => {
     );
   };
 
-  const handleAddVersusPlayer = (name: string): VersusPlayer => {
+  const handleAddVersusPlayer = (name: string): VersusPlayer | null => {
     if (activeRoom) {
       showToast('In an Online Room, share your room code so friends can join with Google Sign-In.');
-      return effectiveVersusPlayers[0] || DEFAULT_VERSUS_PLAYERS[0];
+      return effectiveVersusPlayers[0] || null;
     }
     const created: VersusPlayer = {
       id: 'p_' + Date.now().toString(36) + Math.random().toString(36).substring(2, 6),
@@ -1009,39 +1015,36 @@ const App: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-background pb-20 md:pb-0 transition-colors duration-300">
-      <header className="bg-surface border-b border-borderBase sticky top-0 z-50 transition-colors">
-        <div className="max-w-6xl mx-auto px-3 sm:px-4 h-16 flex items-center justify-between gap-2">
+    <div className="min-h-screen bg-background pb-20 md:pb-8 transition-colors duration-150">
+      <header className="bg-surface/95 backdrop-blur-md border-b border-borderBase sticky top-0 z-50 transition-colors">
+        <div className="max-w-6xl mx-auto px-4 h-14 sm:h-16 flex items-center justify-between gap-4 sm:gap-8">
           <div className="flex items-center gap-2 shrink-0">
-             <div className={`${appMode === 'versus' ? 'bg-gradient-to-br from-red-600 to-orange-500 shadow-sm shadow-red-600/30' : 'bg-primary'} p-1.5 rounded-lg transition-colors`}>
-               {appMode === 'versus' ? <Swords className="text-white" size={20} /> : <TrendingUp className="text-white" size={20} />}
-             </div>
-             <h1 className="text-lg lg:text-xl font-bold text-textMain tracking-tight whitespace-nowrap">Hot <span className={appMode === 'versus' ? 'text-red-500' : 'text-primary'}>Streak</span></h1>
+            <h1 className="font-display text-2xl sm:text-[26px] font-bold text-textMain tracking-tight leading-none whitespace-nowrap">
+              Hot <span className={appMode === 'versus' ? 'text-red-500' : 'text-primary'}>Streak</span>
+            </h1>
           </div>
-          <div className="hidden md:flex items-center gap-1 bg-inputBg p-1 rounded-lg border border-borderBase">
-             <NavButton active={activeTab === 'dashboard'} onClick={() => setActiveTab('dashboard')} icon={LayoutDashboard} label="Overview" />
-             <NavButton
-               active={activeTab === 'active'}
-               onClick={() => setActiveTab('active')}
-               icon={Wallet}
-               label="Active"
-               isVersus={appMode === 'versus'}
-               badge={
-                 appMode === 'solo'
-                   ? slips.filter(s => s.status === SlipStatus.PENDING).length
-                   : effectiveVersusBets.filter(b => b.status === VersusBetStatus.PENDING).length
-               }
-             />
-             <NavButton active={activeTab === 'stats'} onClick={() => setActiveTab('stats')} icon={BarChart3} label="Analytics" />
-             <NavButton active={activeTab === 'settled'} onClick={() => setActiveTab('settled')} icon={History} label="History" />
-          </div>
-          <div className="flex items-center gap-2 lg:gap-3 shrink-0">
+          <nav className="hidden md:flex items-center gap-6 h-full">
+            <NavButton active={activeTab === 'dashboard'} onClick={() => setActiveTab('dashboard')} label="Overview" isVersus={appMode === 'versus'} />
+            <NavButton
+              active={activeTab === 'active'}
+              onClick={() => setActiveTab('active')}
+              label="Active"
+              isVersus={appMode === 'versus'}
+              badge={
+                appMode === 'solo'
+                  ? slips.filter(s => s.status === SlipStatus.PENDING).length
+                  : effectiveVersusBets.filter(b => b.status === VersusBetStatus.PENDING).length
+              }
+            />
+            <NavButton active={activeTab === 'stats'} onClick={() => setActiveTab('stats')} label="Analytics" isVersus={appMode === 'versus'} />
+            <NavButton active={activeTab === 'settled'} onClick={() => setActiveTab('settled')} label="History" isVersus={appMode === 'versus'} />
+          </nav>
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
             {appMode === 'solo' ? (
-              <div className="hidden xl:flex items-center gap-2 bg-inputBg border border-borderBase px-2.5 py-1.5 rounded-lg">
-                <div className="bg-success/20 text-success p-1 rounded"><Coins size={14} /></div>
-                <div className="flex flex-col leading-none">
-                  <span className="text-[10px] text-textMuted font-bold uppercase">Balance</span>
-                  <span className="text-sm font-bold text-textMain font-mono tabular-nums">{CURRENCY_SYMBOLS[currency]}{bankroll.toFixed(2)}</span>
+              <div className="hidden xl:flex items-center gap-2 pr-3 border-r border-borderBase">
+                <div className="flex flex-col leading-none text-right">
+                  <span className="text-[11px] text-textMuted font-medium">Balance</span>
+                  <span className="font-display text-lg font-bold text-textMain tabular-nums">{CURRENCY_SYMBOLS[currency]}{bankroll.toFixed(2)}</span>
                 </div>
               </div>
             ) : (
@@ -1092,7 +1095,7 @@ const App: React.FC = () => {
                   <span className="hidden sm:inline">Sign In</span>
                 </button>
               )}
-              <button onClick={() => setShowSettings(true)} className="p-2 rounded-lg text-textMuted hover:text-textMain hover:bg-inputBg transition-colors"><SettingsIcon size={20} /></button>
+              <button onClick={() => setShowSettings(true)} className="p-2 rounded-lg text-textMuted hover:text-textMain hover:bg-inputBg transition-colors" aria-label="Settings"><SettingsIcon size={18} /></button>
               <button
                 onClick={() => {
                   if (appMode === 'solo') {
@@ -1102,9 +1105,9 @@ const App: React.FC = () => {
                   }
                   setActiveTab('create');
                 }}
-                className={`hidden md:flex ${appMode === 'versus' ? 'bg-gradient-to-r from-red-600 to-orange-500 hover:from-red-500 hover:to-orange-400 shadow-red-600/30' : 'bg-primary hover:bg-blue-600 shadow-blue-500/20'} text-white px-3 py-2 rounded-lg text-sm font-bold items-center gap-1.5 transition-all shadow-lg whitespace-nowrap shrink-0`}
+                className={`hidden md:flex ${appMode === 'versus' ? 'bg-red-600 hover:bg-red-700' : 'bg-primary hover:bg-blue-700'} text-white px-4 py-2 rounded-lg text-sm font-semibold items-center gap-1.5 transition-colors whitespace-nowrap shrink-0`}
               >
-                <PlusCircle size={18} />
+                <PlusCircle size={16} />
                 <span>{appMode === 'solo' ? 'New Bet' : 'New Duel'}</span>
               </button>
             </div>
@@ -1113,11 +1116,11 @@ const App: React.FC = () => {
       </header>
 
       {showSettings && (
-        <div className="fixed inset-0 z-[100] bg-background/80 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in">
-          <div className="bg-surface border border-borderBase rounded-xl shadow-2xl w-full max-w-md overflow-hidden max-h-[90vh] flex flex-col">
-            <div className="p-4 border-b border-borderBase flex justify-between items-center bg-inputBg">
-               <h3 className="font-bold text-textMain flex items-center gap-2">
-                 <SettingsIcon size={18} className={appMode === 'versus' ? 'text-red-500' : 'text-primary'} />
+        <div className="fixed inset-0 z-[100] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in">
+          <div className="bg-surface border border-borderBase rounded-xl w-full max-w-md overflow-hidden max-h-[90vh] flex flex-col">
+            <div className="px-5 py-4 border-b border-borderBase flex justify-between items-center">
+               <h3 className="font-semibold text-textMain flex items-center gap-2">
+                 <SettingsIcon size={16} className="text-textMuted" />
                  {appMode === 'solo' ? 'Solo Settings' : 'Versus Settings'}
                </h3>
                <button onClick={() => setShowSettings(false)} className="text-textMuted hover:text-textMain"><X size={20} /></button>
@@ -1257,7 +1260,7 @@ const App: React.FC = () => {
         </div>
       )}
 
-      <div className="md:hidden fixed bottom-0 left-0 right-0 bg-surface border-t border-borderBase z-40 px-4 py-2.5 flex justify-around items-center">
+      <div className="md:hidden fixed bottom-0 left-0 right-0 bg-surface/95 backdrop-blur-md border-t border-borderBase z-40 px-2 py-1.5 grid grid-cols-5 items-center">
         <MobileNavButton active={activeTab === 'dashboard'} onClick={() => setActiveTab('dashboard')} icon={LayoutDashboard} label="Overview" isVersus={appMode === 'versus'} />
         <MobileNavButton
           active={activeTab === 'active'}
@@ -1289,29 +1292,29 @@ const App: React.FC = () => {
       <main className="max-w-5xl mx-auto px-4 py-4 sm:py-8">
         {/* Workspace Mode Switcher: Solo vs Versus */}
         <div className="mb-4 sm:mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3 sm:pb-4 sm:border-b border-borderBase">
-          <div className="grid grid-cols-2 sm:inline-flex p-1 rounded-xl bg-surface border border-borderBase w-full sm:w-auto">
+          <div className="grid grid-cols-2 sm:inline-flex p-1 rounded-lg bg-surface border border-borderBase w-full sm:w-auto">
             <button
               type="button"
               onClick={() => switchMode('solo')}
-              className={`px-3 sm:px-4 py-2 rounded-lg text-sm font-bold flex items-center justify-center gap-2 transition-all whitespace-nowrap ${
+              className={`px-3 sm:px-4 py-1.5 rounded-md text-sm font-semibold flex items-center justify-center gap-2 transition-colors whitespace-nowrap ${
                 appMode === 'solo'
-                  ? 'bg-primary text-white shadow-sm'
+                  ? 'bg-primary text-white'
                   : 'text-textMuted hover:text-textMain'
               }`}
             >
-              <User size={16} />
+              <User size={15} />
               Solo Mode
             </button>
             <button
               type="button"
               onClick={() => switchMode('versus')}
-              className={`px-3 sm:px-4 py-2 rounded-lg text-sm font-bold flex items-center justify-center gap-2 transition-all whitespace-nowrap ${
+              className={`px-3 sm:px-4 py-1.5 rounded-md text-sm font-semibold flex items-center justify-center gap-2 transition-colors whitespace-nowrap ${
                 appMode === 'versus'
-                  ? 'bg-gradient-to-r from-red-600 to-orange-500 text-white shadow-md shadow-red-600/30'
+                  ? 'bg-red-600 text-white'
                   : 'text-textMuted hover:text-red-500'
               }`}
             >
-              <Swords size={16} />
+              <Swords size={15} />
               Versus Mode
             </button>
           </div>
@@ -1397,10 +1400,10 @@ const App: React.FC = () => {
                         type="button"
                         onClick={() => handleAutoFetchScores(false)}
                         disabled={isSyncingResults}
-                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-primary text-white hover:bg-blue-600 disabled:opacity-50 transition-all shadow-sm"
+                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-primary text-white hover:bg-blue-700 disabled:opacity-50 transition-colors"
                         title="Automatically fetch finished FT/HT scores from football-data.org (zero AI)"
                       >
-                        <CloudDownload size={13} className={isSyncingResults ? "animate-pulse" : ""} />
+                        <CloudDownload size={13} />
                         {isSyncingResults ? "Fetching..." : "Auto-Fetch Scores"}
                       </button>
                     )}
@@ -1494,10 +1497,10 @@ const App: React.FC = () => {
                         type="button"
                         onClick={() => handleAutoFetchScores(false)}
                         disabled={isSyncingResults}
-                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-gradient-to-r from-red-600 to-orange-500 text-white hover:from-red-500 hover:to-orange-400 disabled:opacity-50 transition-all shadow-sm"
+                        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-red-600 text-white hover:bg-red-700 disabled:opacity-50 transition-colors"
                         title="Automatically fetch finished FT/HT scores from football-data.org (zero AI)"
                       >
-                        <CloudDownload size={13} className={isSyncingResults ? "animate-pulse" : ""} />
+                        <CloudDownload size={13} />
                         {isSyncingResults ? "Fetching..." : "Auto-Fetch Scores"}
                       </button>
                     )}
@@ -1554,21 +1557,19 @@ const App: React.FC = () => {
       />
 
       {confirmDialog && confirmDialog.isOpen && (
-        <div className="fixed inset-0 z-[200] bg-background/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-surface border border-borderBase rounded-xl shadow-2xl w-full max-w-sm overflow-hidden p-6 space-y-4 animate-fade-in">
+        <div className="fixed inset-0 z-[200] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-surface border border-borderBase rounded-xl w-full max-w-sm overflow-hidden p-6 space-y-4 animate-fade-in">
             <div className="flex items-center gap-3">
-              <div className={`p-2 rounded-lg ${confirmDialog.isDanger ? 'bg-danger/10 text-danger' : 'bg-primary/10 text-primary'}`}>
-                <AlertTriangle size={24} />
-              </div>
-              <h3 className="font-bold text-textMain text-lg">{confirmDialog.title}</h3>
+              <AlertTriangle size={20} className={confirmDialog.isDanger ? 'text-danger shrink-0' : 'text-primary shrink-0'} />
+              <h3 className="font-semibold text-textMain text-base">{confirmDialog.title}</h3>
             </div>
             <p className="text-sm text-textMuted leading-relaxed">
               {confirmDialog.message}
             </p>
-            <div className="flex gap-3 justify-end pt-2">
+            <div className="flex gap-2.5 justify-end pt-2">
               <button
                 onClick={() => setConfirmDialog(null)}
-                className="px-4 py-2 rounded-lg bg-inputBg border border-borderBase text-textMuted hover:text-textMain text-sm font-semibold transition-colors"
+                className="px-4 py-2 rounded-lg bg-inputBg border border-borderBase text-textMuted hover:text-textMain text-sm font-medium transition-colors"
               >
                 {confirmDialog.cancelText}
               </button>
@@ -1576,8 +1577,8 @@ const App: React.FC = () => {
                 onClick={confirmDialog.onConfirm}
                 className={`px-4 py-2 rounded-lg text-white text-sm font-semibold transition-colors ${
                   confirmDialog.isDanger
-                    ? 'bg-danger hover:bg-red-600 shadow-lg shadow-red-500/10'
-                    : 'bg-primary hover:bg-blue-600 shadow-lg shadow-blue-500/10'
+                    ? 'bg-red-600 hover:bg-red-700'
+                    : 'bg-primary hover:bg-blue-700'
                 }`}
               >
                 {confirmDialog.confirmText}
@@ -1598,7 +1599,41 @@ const FolderRow = ({ name, onRename, onDelete }: any) => {
   return <div className="flex justify-between items-center bg-inputBg p-2 rounded border border-borderBase hover:border-textMuted transition-colors group"><span className="text-sm text-textMain">{name}</span><div className="flex gap-2 opacity-60 group-hover:opacity-100 transition-opacity"><button onClick={() => setIsEditing(true)} className="text-textMuted hover:text-primary p-1"><Edit2 size={14}/></button><button onClick={() => onDelete(name)} className="text-textMuted hover:text-danger p-1"><Trash2 size={14}/></button></div></div>;
 };
 
-const NavButton = ({ active, onClick, icon: Icon, label, badge, isVersus }: any) => <button onClick={onClick} className={`px-2.5 lg:px-3.5 py-2 rounded-md text-xs lg:text-sm font-medium flex items-center gap-1.5 whitespace-nowrap transition-all ${active ? 'bg-inputBg text-textMain shadow-sm border border-borderBase' : 'text-textMuted hover:text-textMain hover:bg-inputBg'}`}><Icon size={15} /> {label}{badge > 0 && <span className={`${isVersus ? 'bg-red-600' : 'bg-primary'} text-white text-[10px] px-1.5 py-0.5 rounded-full`}>{badge}</span>}</button>;
-const MobileNavButton = ({ active, onClick, icon: Icon, label, badge, isVersus }: any) => <button onClick={onClick} className={`flex flex-col items-center gap-1 ${active ? (isVersus ? 'text-red-500' : 'text-primary') : 'text-textMuted'}`}><div className="relative"><Icon size={24} />{badge > 0 && <span className="absolute -top-1 -right-1 bg-red-600 text-white text-[10px] w-4 h-4 flex items-center justify-center rounded-full border border-surface">{badge}</span>}</div><span className="text-[10px] font-medium">{label}</span></button>;
+const NavButton = ({ active, onClick, label, badge, isVersus }: any) => (
+  <button
+    onClick={onClick}
+    className={`relative h-full px-1 text-sm font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 border-b-2 transition-colors ${
+      active
+        ? `text-textMain ${isVersus ? 'border-red-500' : 'border-primary'}`
+        : 'text-textMuted border-transparent hover:text-textMain'
+    }`}
+  >
+    <span>{label}</span>
+    {badge > 0 && (
+      <span className={`font-mono text-[11px] font-semibold tabular-nums ${isVersus ? 'text-red-500' : 'text-primary'}`}>
+        {badge}
+      </span>
+    )}
+  </button>
+);
+
+const MobileNavButton = ({ active, onClick, icon: Icon, label, badge, isVersus }: any) => (
+  <button
+    onClick={onClick}
+    className={`flex flex-col items-center justify-center py-1 min-h-[44px] gap-0.5 transition-colors ${
+      active ? (isVersus ? 'text-red-500' : 'text-primary') : 'text-textMuted'
+    }`}
+  >
+    <div className="relative">
+      <Icon size={20} strokeWidth={active ? 2.2 : 1.8} />
+      {badge > 0 && (
+        <span className={`absolute -top-1 -right-2 ${isVersus ? 'bg-red-600' : 'bg-primary'} text-white text-[9px] font-mono font-bold min-w-[15px] h-[15px] px-1 flex items-center justify-center rounded-full`}>
+          {badge}
+        </span>
+      )}
+    </div>
+    <span className="text-[10px] font-medium leading-none">{label}</span>
+  </button>
+);
 
 export default App;

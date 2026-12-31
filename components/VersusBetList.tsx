@@ -203,79 +203,77 @@ const VersusBetCard: React.FC<VersusBetCardProps> = ({
   const displayNotes = cleanNotes(bet.sideA.notes || bet.sideB.notes);
 
   return (
-    <div
-      className={`bg-surface rounded-xl border transition-all overflow-hidden ${
-        bet.status === VersusBetStatus.PLAYER_A_WON || bet.status === VersusBetStatus.PLAYER_B_WON
-          ? 'border-success/30'
-          : bet.status === VersusBetStatus.PUSH || bet.status === VersusBetStatus.VOID
-          ? 'border-warning/30'
-          : 'border-borderBase'
-      }`}
-    >
+    <div className="bg-surface rounded-xl border border-borderBase overflow-hidden">
       {/* Top Header Row */}
-      <div className="p-4 sm:p-5 border-b border-borderBase/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="space-y-1">
+      <div className="px-4 py-3 sm:px-5 sm:py-3.5 border-b border-borderBase flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div className="min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
-            <h4 className="font-bold text-textMain text-base sm:text-lg">{bet.matchName}</h4>
+            <h4 className="font-semibold text-textMain text-sm sm:text-base">{bet.matchName}</h4>
             {displayScore && (
-              <span className="text-xs font-mono font-bold px-2 py-0.5 rounded bg-inputBg border border-borderBase text-textMain">
-                {displayScore}
+              <span className="text-xs font-mono font-semibold text-textMain tabular-nums">
+                · {displayScore}
               </span>
             )}
           </div>
-          <div className="flex items-center gap-2 text-xs text-textMuted flex-wrap">
-            {bet.league && <span className="font-medium text-red-600 dark:text-red-400">{bet.league}</span>}
+          <div className="flex items-center gap-1.5 text-xs text-textMuted flex-wrap mt-0.5">
+            {bet.league && <span>{bet.league}</span>}
             {bet.league && <span aria-hidden="true">·</span>}
-            <span>{bet.date}</span>
+            <span className="font-mono tabular-nums">{bet.date}</span>
             <span aria-hidden="true">·</span>
-            <span className="font-mono">Pot {symbol}{totalPot.toFixed(2)}</span>
+            <span className="font-mono tabular-nums">Pot {symbol}{totalPot.toFixed(2)}</span>
           </div>
         </div>
 
         <div className="flex items-center gap-2 flex-wrap justify-between sm:justify-end">
           <span
-            className={`inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-1 rounded-lg border ${badge.cls}`}
+            className={`inline-flex items-center gap-1 text-xs font-semibold ${
+              bet.status === VersusBetStatus.PLAYER_A_WON || bet.status === VersusBetStatus.PLAYER_B_WON
+                ? 'text-success'
+                : bet.status === VersusBetStatus.PUSH || bet.status === VersusBetStatus.VOID
+                ? 'text-warning'
+                : 'text-textMuted'
+            }`}
           >
             {badge.icon}
             {badge.label}
           </span>
 
           {!isSettling && (
-            <div className="flex items-center gap-1">
+            <div className="flex items-center gap-0.5">
               <button
                 type="button"
                 onClick={startSettling}
-                className="p-2 rounded-lg text-textMuted hover:text-red-500 hover:bg-red-500/10 transition-colors"
+                className="p-1.5 rounded-md text-textMuted hover:text-red-500 hover:bg-red-500/10 transition-colors"
                 title={bet.status === VersusBetStatus.PENDING ? 'Manual Settle' : 'Manual Settle (Override)'}
               >
-                <Gavel size={16} />
+                <Gavel size={15} />
               </button>
               {bet.status === VersusBetStatus.PENDING && onEdit && (
                 <button
                   type="button"
                   onClick={() => onEdit(bet)}
-                  className="p-2 rounded-lg text-textMuted hover:text-textMain transition-colors"
+                  className="p-1.5 rounded-md text-textMuted hover:text-textMain transition-colors"
                   title="Edit Duel"
                 >
-                  <Pencil size={14} />
+                  <Pencil size={13} />
                 </button>
               )}
               {bet.status !== VersusBetStatus.PENDING && (
                 <span
-                  className="flex items-center gap-1 text-xs font-semibold text-textMuted px-2 py-1"
+                  className="inline-flex items-center gap-1 text-xs text-textMuted px-1"
                   title="Settled and locked. Click Gavel to manually override."
                 >
-                  <Lock size={12} /> Locked
+                  <Lock size={11} />
                 </span>
               )}
               {onDelete && (
                 <button
                   type="button"
                   onClick={() => onDelete(bet.id)}
-                  className="p-2 rounded-lg text-textMuted hover:text-danger transition-colors"
+                  className="p-1.5 rounded-md text-textMuted hover:text-danger transition-colors"
                   title="Delete Duel"
                 >
-                  <Trash2 size={14} />
+                  <Trash2 size={13} />
                 </button>
               )}
             </div>
@@ -284,98 +282,104 @@ const VersusBetCard: React.FC<VersusBetCardProps> = ({
       </div>
 
       {/* Side-by-Side Duel Body */}
-      <div className="p-4 sm:p-5 bg-background/30 space-y-3">
-        <div className="grid grid-cols-1 md:grid-cols-11 gap-3 items-stretch">
-          {/* Side A */}
-          <div
-            className={`md:col-span-5 p-3.5 rounded-lg border flex flex-col justify-between gap-2 ${
-              bet.status === VersusBetStatus.PLAYER_A_WON
-                ? 'bg-success/5 border-success/40'
-                : bet.status === VersusBetStatus.PLAYER_B_WON
-                ? 'bg-danger/5 border-danger/30'
-                : 'bg-inputBg border-borderBase'
-            }`}
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-bold text-sm text-textMain truncate">{nameA}</span>
-              <span className={`text-[11px] font-bold px-2 py-0.5 rounded border ${getLegStatusColor(isSettling ? statusA : bet.sideA.status)}`}>
-                {isSettling ? statusA : bet.sideA.status}
-              </span>
+      <div className="divide-y md:divide-y-0 md:divide-x divide-borderBase grid grid-cols-1 md:grid-cols-2 bg-inputBg/30">
+        {/* Side A */}
+        <div
+          className={`px-4 py-3 sm:px-5 sm:py-3.5 flex flex-col justify-between gap-2 ${
+            bet.status === VersusBetStatus.PLAYER_A_WON ? 'bg-success/[0.04]' : ''
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-semibold text-sm text-textMain truncate">{nameA}</span>
+            <span className={`text-[11px] font-mono font-semibold ${
+              (isSettling ? statusA : bet.sideA.status) === LegStatus.WON
+                ? 'text-success'
+                : (isSettling ? statusA : bet.sideA.status) === LegStatus.LOST
+                ? 'text-danger'
+                : (isSettling ? statusA : bet.sideA.status) === LegStatus.VOID
+                ? 'text-warning'
+                : 'text-textMuted'
+            }`}>
+              {isSettling ? statusA : bet.sideA.status}
+            </span>
+          </div>
+          <div className="space-y-0.5">
+            <div className="text-xs text-textMuted">
+              {bet.sideA.market === 'CUSTOM' && bet.sideA.customMarket
+                ? bet.sideA.customMarket
+                : formatMarketName(bet.sideA.market)}
             </div>
-            <div className="space-y-1">
-              <div className="text-xs text-textMuted">
-                {bet.sideA.market === 'CUSTOM' && bet.sideA.customMarket
-                  ? bet.sideA.customMarket
-                  : formatMarketName(bet.sideA.market)}
-              </div>
-              <div className="text-sm font-bold text-red-600 dark:text-red-400 flex items-center gap-2 flex-wrap">
-                <span>{bet.sideA.selection}</span>
-                {typeof bet.sideA.odds === 'number' && bet.sideA.odds >= 1 && (
-                  <span className="text-xs font-mono font-semibold text-textMuted">
-                    @{bet.sideA.odds.toFixed(2)}
-                  </span>
-                )}
-              </div>
-            </div>
-            <div className="flex items-center justify-between pt-2 border-t border-borderBase/60 text-xs">
-              <span className="text-textMuted">Portion: <span className="font-mono font-semibold text-textMain">{symbol}{bet.sideA.stake.toFixed(2)}</span></span>
-              {bet.status === VersusBetStatus.PLAYER_A_WON && (
-                <span className="font-mono font-bold text-success">+{symbol}{bet.sideB.stake.toFixed(2)}</span>
-              )}
-              {bet.status === VersusBetStatus.PLAYER_B_WON && (
-                <span className="font-mono font-bold text-danger">-{symbol}{bet.sideA.stake.toFixed(2)}</span>
+            <div className="text-sm font-semibold text-red-600 dark:text-red-400 flex items-center gap-2 flex-wrap">
+              <span>{bet.sideA.selection}</span>
+              {typeof bet.sideA.odds === 'number' && bet.sideA.odds >= 1 && (
+                <span className="text-xs font-mono font-medium text-textMuted tabular-nums">
+                  @{bet.sideA.odds.toFixed(2)}
+                </span>
               )}
             </div>
           </div>
-
-          <div className="md:col-span-1 flex items-center justify-center">
-            <span className="text-xs font-bold text-red-500 uppercase tracking-wider">VS</span>
-          </div>
-
-          {/* Side B */}
-          <div
-            className={`md:col-span-5 p-3.5 rounded-lg border flex flex-col justify-between gap-2 ${
-              bet.status === VersusBetStatus.PLAYER_B_WON
-                ? 'bg-success/5 border-success/40'
-                : bet.status === VersusBetStatus.PLAYER_A_WON
-                ? 'bg-danger/5 border-danger/30'
-                : 'bg-inputBg border-borderBase'
-            }`}
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-bold text-sm text-textMain truncate">{nameB}</span>
-              <span className={`text-[11px] font-bold px-2 py-0.5 rounded border ${getLegStatusColor(isSettling ? statusB : bet.sideB.status)}`}>
-                {isSettling ? statusB : bet.sideB.status}
-              </span>
-            </div>
-            <div className="space-y-1">
-              <div className="text-xs text-textMuted">
-                {bet.sideB.market === 'CUSTOM' && bet.sideB.customMarket
-                  ? bet.sideB.customMarket
-                  : formatMarketName(bet.sideB.market)}
-              </div>
-              <div className="text-sm font-bold text-orange-600 dark:text-orange-400 flex items-center gap-2 flex-wrap">
-                <span>{bet.sideB.selection}</span>
-                {typeof bet.sideB.odds === 'number' && bet.sideB.odds >= 1 && (
-                  <span className="text-xs font-mono font-semibold text-textMuted">
-                    @{bet.sideB.odds.toFixed(2)}
-                  </span>
-                )}
-              </div>
-            </div>
-            <div className="flex items-center justify-between pt-2 border-t border-borderBase/60 text-xs">
-              <span className="text-textMuted">Portion: <span className="font-mono font-semibold text-textMain">{symbol}{bet.sideB.stake.toFixed(2)}</span></span>
-              {bet.status === VersusBetStatus.PLAYER_B_WON && (
-                <span className="font-mono font-bold text-success">+{symbol}{bet.sideA.stake.toFixed(2)}</span>
-              )}
-              {bet.status === VersusBetStatus.PLAYER_A_WON && (
-                <span className="font-mono font-bold text-danger">-{symbol}{bet.sideB.stake.toFixed(2)}</span>
-              )}
-            </div>
+          <div className="flex items-center justify-between text-xs font-mono tabular-nums pt-1">
+            <span className="text-textMuted">Stake {symbol}{bet.sideA.stake.toFixed(2)}</span>
+            {bet.status === VersusBetStatus.PLAYER_A_WON && (
+              <span className="font-semibold text-success">+{symbol}{bet.sideB.stake.toFixed(2)}</span>
+            )}
+            {bet.status === VersusBetStatus.PLAYER_B_WON && (
+              <span className="font-semibold text-danger">-{symbol}{bet.sideA.stake.toFixed(2)}</span>
+            )}
           </div>
         </div>
 
-        {/* AI Reasoning Note */}
+        {/* Side B */}
+        <div
+          className={`px-4 py-3 sm:px-5 sm:py-3.5 flex flex-col justify-between gap-2 ${
+            bet.status === VersusBetStatus.PLAYER_B_WON ? 'bg-success/[0.04]' : ''
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-semibold text-sm text-textMain truncate">{nameB}</span>
+            <span className={`text-[11px] font-mono font-semibold ${
+              (isSettling ? statusB : bet.sideB.status) === LegStatus.WON
+                ? 'text-success'
+                : (isSettling ? statusB : bet.sideB.status) === LegStatus.LOST
+                ? 'text-danger'
+                : (isSettling ? statusB : bet.sideB.status) === LegStatus.VOID
+                ? 'text-warning'
+                : 'text-textMuted'
+            }`}>
+              {isSettling ? statusB : bet.sideB.status}
+            </span>
+          </div>
+          <div className="space-y-0.5">
+            <div className="text-xs text-textMuted">
+              {bet.sideB.market === 'CUSTOM' && bet.sideB.customMarket
+                ? bet.sideB.customMarket
+                : formatMarketName(bet.sideB.market)}
+            </div>
+            <div className="text-sm font-semibold text-orange-600 dark:text-orange-400 flex items-center gap-2 flex-wrap">
+              <span>{bet.sideB.selection}</span>
+              {typeof bet.sideB.odds === 'number' && bet.sideB.odds >= 1 && (
+                <span className="text-xs font-mono font-medium text-textMuted tabular-nums">
+                  @{bet.sideB.odds.toFixed(2)}
+                </span>
+              )}
+            </div>
+          </div>
+          <div className="flex items-center justify-between text-xs font-mono tabular-nums pt-1">
+            <span className="text-textMuted">Stake {symbol}{bet.sideB.stake.toFixed(2)}</span>
+            {bet.status === VersusBetStatus.PLAYER_B_WON && (
+              <span className="font-semibold text-success">+{symbol}{bet.sideA.stake.toFixed(2)}</span>
+            )}
+            {bet.status === VersusBetStatus.PLAYER_A_WON && (
+              <span className="font-semibold text-danger">-{symbol}{bet.sideB.stake.toFixed(2)}</span>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Notes & Manual Settlement Controls Wrapper */}
+      {(isSettling || displayNotes) && (
+      <div className="px-4 py-3 sm:px-5 border-t border-borderBase space-y-3">
+        {/* Reasoning Note */}
         {!isSettling && displayNotes && (
           <div className="text-xs text-textMuted italic flex items-center gap-1.5 pt-1">
             <Info size={12} className="text-red-500 shrink-0" />
@@ -516,6 +520,7 @@ const VersusBetCard: React.FC<VersusBetCardProps> = ({
           </div>
         )}
       </div>
+      )}
     </div>
   );
 };

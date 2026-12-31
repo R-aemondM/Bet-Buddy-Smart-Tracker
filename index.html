@@ -7,7 +7,7 @@
     <meta name="description" content="Bet before you bet" />
     <meta property="og:title" content="Hot Streak" />
     <meta property="og:description" content="Bet before you bet" />
-    <meta name="theme-color" content="#ffffff" />
+    <meta name="theme-color" content="#0c0e12" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -17,20 +17,31 @@
     <link rel="icon" type="image/png" sizes="512x512" href="/icons/icon-512.png" />
     <link rel="apple-touch-icon" href="/icons/icon-192.png" />
     <link rel="manifest" href="/manifest.json" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700&family=JetBrains+Mono:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
     <script src="https://cdn.tailwindcss.com"></script>
     <script>
       tailwind.config = {
         darkMode: 'class',
         theme: {
           extend: {
+            fontFamily: {
+              sans: ['"DM Sans"', 'system-ui', '-apple-system', 'sans-serif'],
+              display: ['"Barlow Condensed"', '"DM Sans"', 'system-ui', 'sans-serif'],
+              mono: ['"JetBrains Mono"', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+            },
             colors: {
               background: 'var(--bg-background)',
               surface: 'var(--bg-surface)',
-              primary: '#3b82f6', // blue-500
-              success: '#10b981', // emerald-500
-              danger: '#ef4444', // red-500
-              warning: '#f59e0b', // amber-500
-              
+              primary: '#2563eb',
+              success: 'var(--color-success)',
+              danger: 'var(--color-danger)',
+              warning: 'var(--color-warning)',
+
               // Semantic Colors for Theming
               textMain: 'var(--text-main)',
               textMuted: 'var(--text-muted)',
@@ -43,52 +54,78 @@
     </script>
     <style>
       :root {
-        /* Light Mode Defaults */
-        --bg-background: #f1f5f9; /* slate-100 */
-        --bg-surface: #ffffff;    /* white */
-        --text-main: #0f172a;     /* slate-900 */
-        --text-muted: #64748b;    /* slate-500 */
-        --border-base: #e2e8f0;   /* slate-200 */
-        --input-bg: #f8fafc;      /* slate-50 */
+        /* Light Mode: crisp warm-neutral stone */
+        --bg-background: #f4f4f2;
+        --bg-surface: #ffffff;
+        --text-main: #121417;
+        --text-muted: #646972;
+        --border-base: #e2e3df;
+        --input-bg: #f7f7f5;
+        --color-success: #15803d;
+        --color-danger: #dc2626;
+        --color-warning: #b45309;
       }
 
       .dark {
-        /* Dark Mode Defaults */
-        --bg-background: #0f172a; /* slate-900 */
-        --bg-surface: #1e293b;    /* slate-800 */
-        --text-main: #f8fafc;     /* slate-50 */
-        --text-muted: #94a3b8;    /* slate-400 */
-        --border-base: #334155;   /* slate-700 */
-        --input-bg: #0f172a;      /* slate-900 */
+        /* Dark Mode: deep cool charcoal-obsidian */
+        --bg-background: #0c0e12;
+        --bg-surface: #14171d;
+        --text-main: #f3f4f6;
+        --text-muted: #8b93a1;
+        --border-base: #232730;
+        --input-bg: #0f1217;
+        --color-success: #22c55e;
+        --color-danger: #f87171;
+        --color-warning: #f59e0b;
       }
 
       body {
+        font-family: "DM Sans", system-ui, -apple-system, sans-serif;
         background-color: var(--bg-background);
         color: var(--text-main);
-        transition: background-color 0.3s, color 0.3s;
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
+        transition: background-color 0.15s ease, color 0.15s ease;
       }
-      
-      /* Custom Scrollbar for sleek look */
+
+      h1, h2, h3 {
+        text-wrap: balance;
+      }
+
+      @keyframes fadeIn {
+        from { opacity: 0; transform: translateY(2px); }
+        to { opacity: 1; transform: translateY(0); }
+      }
+
+      .animate-fade-in {
+        animation: fadeIn 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .animate-fade-in { animation: none; }
+      }
+
+      /* Subtle Scrollbar */
       ::-webkit-scrollbar {
-        width: 8px;
+        width: 7px;
+        height: 7px;
       }
       ::-webkit-scrollbar-track {
-        background: var(--bg-surface);
+        background: transparent;
       }
       ::-webkit-scrollbar-thumb {
-        background: var(--text-muted);
+        background: var(--border-base);
         border-radius: 4px;
-        opacity: 0.5;
       }
       ::-webkit-scrollbar-thumb:hover {
         background: var(--text-muted);
       }
 
-      /* Remove Number Input Spinners/Sliders */
-      input[type=number]::-webkit-inner-spin-button, 
-      input[type=number]::-webkit-outer-spin-button { 
-        -webkit-appearance: none; 
-        margin: 0; 
+      /* Remove Number Input Spinners */
+      input[type=number]::-webkit-inner-spin-button,
+      input[type=number]::-webkit-outer-spin-button {
+        -webkit-appearance: none;
+        margin: 0;
       }
       input[type=number] {
         -moz-appearance: textfield;

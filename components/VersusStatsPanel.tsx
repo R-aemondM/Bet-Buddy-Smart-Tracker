@@ -479,7 +479,7 @@ export const VersusStatsPanel: React.FC<VersusStatsPanelProps> = ({
                 </div>
                 <div className="w-full bg-inputBg rounded-full h-2 overflow-hidden">
                   <div
-                    className="h-full bg-gradient-to-r from-red-600 to-orange-500 rounded-full"
+                    className="h-full bg-red-600 rounded-full"
                     style={{ width: `${(m.total / analytics.totalSettled) * 100}%` }}
                   />
                 </div>

@@ -14,31 +14,29 @@ interface StatsCardProps {
   hideIcon?: boolean;
 }
 
-export const StatsCard: React.FC<StatsCardProps> = ({ 
-  title, 
-  value, 
-  icon: Icon, 
-  color = "text-primary", 
+export const StatsCard: React.FC<StatsCardProps> = ({
+  title,
+  value,
+  icon: Icon,
+  color = "text-textMuted",
   currency = 'ZAR',
   isMoney = false,
   hideIcon = false
 }) => {
-  const displayValue = isMoney 
-    ? `${CURRENCY_SYMBOLS[currency]}${value}` 
+  const displayValue = isMoney
+    ? `${CURRENCY_SYMBOLS[currency]}${value}`
     : value;
 
   return (
-    <div className="bg-surface rounded-xl p-6 shadow-lg border border-borderBase transition-colors">
-      <div className="flex items-center justify-between mb-4">
-        <h3 className="text-textMuted text-sm font-medium uppercase tracking-wider">{title}</h3>
+    <div className="bg-surface rounded-lg px-4 py-3.5 sm:px-5 sm:py-4 border border-borderBase transition-colors">
+      <div className="flex items-center justify-between gap-2 mb-1.5">
+        <h3 className="text-textMuted text-xs font-medium">{title}</h3>
         {!hideIcon && (
-          <div className={`p-2 rounded-lg bg-inputBg ${color}`}>
-            <Icon size={20} />
-          </div>
+          <Icon size={15} className={color} />
         )}
       </div>
-      <div className="flex items-end space-x-2">
-        <span className="text-2xl font-bold text-textMain">{displayValue}</span>
+      <div className="font-display text-2xl sm:text-3xl font-bold text-textMain tracking-tight tabular-nums leading-none">
+        {displayValue}
       </div>
     </div>
   );

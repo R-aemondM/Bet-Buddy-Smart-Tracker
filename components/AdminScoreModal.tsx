@@ -665,7 +665,7 @@ export const AdminScoreModal: React.FC<AdminScoreModalProps> = ({
                 type="button"
                 onClick={handleSubmit}
                 disabled={busy}
-                className="px-5 py-2 rounded-lg bg-gradient-to-r from-red-600 to-orange-500 hover:from-red-500 hover:to-orange-400 text-white text-xs font-bold flex items-center gap-2 transition-all shadow-md shadow-red-600/20 disabled:opacity-50"
+                className="px-5 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold flex items-center gap-2 transition-colors disabled:opacity-50"
               >
                 <Save size={14} />
                 {busy ? 'Publishing...' : editingId ? 'Update & Re-Grade' : 'Publish & Grade All'}
