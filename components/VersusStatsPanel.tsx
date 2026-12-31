@@ -1,14 +1,15 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   BarChart3,
   TrendingUp,
   Trophy,
-  Target,
   PieChart,
   Globe,
-  Activity,
   Swords,
-  Coins,
+  UserPlus,
+  Edit2,
+  Check,
+  X,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -37,6 +38,9 @@ interface VersusStatsPanelProps {
   bets: VersusBet[];
   players: VersusPlayer[];
   currency: Currency;
+  onRenamePlayer?: (playerId: string, name: string) => void;
+  onSetPlayerBalance?: (playerId: string, newBalance: number) => void;
+  onAddPlayer?: (name: string) => void;
 }
 
 const CHART_COLORS = ['#dc2626', '#f97316', '#10b981', '#ec4899', '#8b5cf6'];
@@ -127,8 +131,41 @@ export const VersusStatsPanel: React.FC<VersusStatsPanelProps> = ({
   bets,
   players,
   currency,
+  onRenamePlayer,
+  onSetPlayerBalance,
+  onAddPlayer,
 }) => {
   const symbol = CURRENCY_SYMBOLS[currency];
+  const [editingPlayerId, setEditingPlayerId] = useState<string | null>(null);
+  const [editNameVal, setEditNameVal] = useState('');
+  const [editBalVal, setEditBalVal] = useState('');
+  const [showAddPlayer, setShowAddPlayer] = useState(false);
+  const [newPlayerName, setNewPlayerName] = useState('');
+
+  const startEditPlayer = (player: VersusPlayer) => {
+    const { currentBalance } = calculateVersusPlayerBalance(player, bets);
+    setEditingPlayerId(player.id);
+    setEditNameVal(player.name);
+    setEditBalVal(currentBalance.toFixed(2));
+  };
+
+  const saveEditPlayer = (playerId: string) => {
+    if (editNameVal.trim() && onRenamePlayer) {
+      onRenamePlayer(playerId, editNameVal.trim());
+    }
+    const parsedBal = parseFloat(editBalVal);
+    if (!isNaN(parsedBal) && onSetPlayerBalance) {
+      onSetPlayerBalance(playerId, parsedBal);
+    }
+    setEditingPlayerId(null);
+  };
+
+  const handleCreatePlayer = () => {
+    if (!newPlayerName.trim() || !onAddPlayer) return;
+    onAddPlayer(newPlayerName.trim());
+    setNewPlayerName('');
+    setShowAddPlayer(false);
+  };
 
   const analytics = useMemo(() => {
     const summaries = buildPlayerSummaries(players, bets);
@@ -233,16 +270,146 @@ export const VersusStatsPanel: React.FC<VersusStatsPanelProps> = ({
     };
   }, [bets, players]);
 
+  const playerBalancesCard = (
+    <div className="bg-surface rounded-xl border border-borderBase overflow-hidden">
+      <div className="px-5 py-3.5 border-b border-borderBase flex items-center justify-between gap-2">
+        <h3 className="text-sm font-semibold text-textMain">Player Balances</h3>
+        {onAddPlayer && (
+          <button
+            type="button"
+            onClick={() => setShowAddPlayer(!showAddPlayer)}
+            className="text-xs font-medium text-red-600 dark:text-red-400 hover:underline flex items-center gap-1 whitespace-nowrap"
+          >
+            <UserPlus size={13} /> Add player
+          </button>
+        )}
+      </div>
+
+      {showAddPlayer && onAddPlayer && (
+        <div className="px-5 py-3 border-b border-borderBase flex gap-2 bg-inputBg/50">
+          <input
+            type="text"
+            value={newPlayerName}
+            onChange={(e) => setNewPlayerName(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && handleCreatePlayer()}
+            placeholder="Player name..."
+            autoFocus
+            className="flex-1 bg-inputBg border border-borderBase rounded-lg px-3 py-1.5 text-sm text-textMain focus:outline-none focus:border-red-500"
+          />
+          <button
+            type="button"
+            onClick={handleCreatePlayer}
+            className="bg-red-600 text-white px-3.5 py-1.5 rounded-lg text-xs font-semibold hover:bg-red-700 transition-colors"
+          >
+            Add
+          </button>
+        </div>
+      )}
+
+      {analytics.summaries.length === 0 ? (
+        <div className="px-5 py-6 text-center text-xs text-textMuted">
+          No players yet. Add players or join an online room.
+        </div>
+      ) : (
+        <div className={`grid grid-cols-1 ${analytics.summaries.length >= 2 ? 'sm:grid-cols-2' : ''} ${analytics.summaries.length >= 3 ? 'lg:grid-cols-3' : ''} divide-y sm:divide-y-0 sm:divide-x divide-borderBase`}>
+          {analytics.summaries.map((s) => {
+            const isEditing = editingPlayerId === s.player.id;
+            const canEdit = Boolean(onRenamePlayer || onSetPlayerBalance);
+            return (
+              <div key={s.player.id} className="px-5 py-4 space-y-1.5">
+                {isEditing ? (
+                  <div className="space-y-2">
+                    <input
+                      type="text"
+                      value={editNameVal}
+                      onChange={(e) => setEditNameVal(e.target.value)}
+                      placeholder="Player name"
+                      className="w-full bg-inputBg border border-borderBase rounded-md px-2.5 py-1.5 text-sm text-textMain focus:outline-none focus:border-red-500"
+                    />
+                    <div className="flex items-center gap-2">
+                      <div className="relative flex-1">
+                        <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-textMuted font-semibold">
+                          {symbol}
+                        </span>
+                        <input
+                          type="number"
+                          value={editBalVal}
+                          onChange={(e) => setEditBalVal(e.target.value)}
+                          className="w-full bg-inputBg border border-red-500 rounded-md pl-7 pr-2.5 py-1.5 text-sm font-mono font-semibold text-textMain focus:outline-none"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => saveEditPlayer(s.player.id)}
+                        className="p-1.5 rounded-md bg-red-600 text-white hover:bg-red-700 transition-colors"
+                        title="Save"
+                      >
+                        <Check size={15} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingPlayerId(null)}
+                        className="p-1.5 rounded-md bg-inputBg border border-borderBase text-textMuted hover:text-textMain"
+                        title="Cancel"
+                      >
+                        <X size={15} />
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-semibold text-textMain truncate">{s.player.name}</span>
+                      {canEdit && (
+                        <button
+                          type="button"
+                          onClick={() => startEditPlayer(s.player)}
+                          className="text-textMuted hover:text-red-500 p-1 transition-colors shrink-0"
+                          title="Edit Name or Balance"
+                        >
+                          <Edit2 size={13} />
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className="font-display text-2xl sm:text-3xl font-bold tabular-nums text-textMain leading-none">
+                        {symbol}{s.currentBalance.toFixed(2)}
+                      </span>
+                      <span className={`text-xs font-mono font-semibold tabular-nums ${s.netProfit >= 0 ? 'text-success' : 'text-danger'}`}>
+                        {s.netProfit >= 0 ? '+' : ''}{symbol}{s.netProfit.toFixed(2)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-[11px] text-textMuted font-mono tabular-nums pt-0.5">
+                      <span>{s.wins}W · {s.losses}L · {s.pushes}P</span>
+                      {s.pendingStaked > 0 && (
+                        <span className="text-orange-500">
+                          {symbol}{s.pendingStaked.toFixed(2)} in play
+                        </span>
+                      )}
+                    </div>
+                  </>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+
   if (analytics.totalSettled === 0) {
     return (
-      <div className="flex flex-col items-center justify-center py-20 bg-surface rounded-xl border border-borderBase text-center">
-        <div className="p-4 rounded-full bg-red-500/10 mb-4">
-          <BarChart3 className="text-red-500" size={32} />
+      <div className="space-y-6 animate-fade-in">
+        {playerBalancesCard}
+        <div className="flex flex-col items-center justify-center py-16 bg-surface rounded-xl border border-borderBase text-center px-6">
+          <div className="p-4 rounded-full bg-red-500/10 mb-4">
+            <BarChart3 className="text-red-500" size={32} />
+          </div>
+          <h3 className="text-lg font-semibold text-textMain">No Versus Analytics Yet</h3>
+          <p className="text-sm text-textMuted max-w-sm mt-1.5">
+            Settle head-to-head duels to see balance curves, win rates, and rivalry standings here.
+          </p>
         </div>
-        <h3 className="text-xl font-bold text-textMain">No Versus Analytics Yet</h3>
-        <p className="text-textMuted max-w-sm mt-2">
-          Settle head-to-head duels with your friends to see balance curves, win rates, and rivalry standings here.
-        </p>
       </div>
     );
   }
@@ -250,78 +417,39 @@ export const VersusStatsPanel: React.FC<VersusStatsPanelProps> = ({
   return (
     <div className="space-y-6 animate-fade-in">
       {/* Top KPI Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-surface p-6 rounded-xl border border-borderBase">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <div className="bg-surface p-5 sm:p-6 rounded-xl border border-borderBase">
           <div className="flex justify-between items-start mb-2">
-            <span className="text-textMuted text-xs font-bold uppercase tracking-wider">Leading Rivalry</span>
-            <div className="p-2 rounded-lg bg-inputBg text-warning">
-              <Trophy size={18} />
-            </div>
+            <span className="text-textMuted text-xs font-medium">Leading Rivalry</span>
+            <Trophy size={16} className="text-warning shrink-0" />
           </div>
           <div className="flex flex-col">
-            <span className="text-2xl font-bold text-textMain truncate">
+            <span className="text-2xl font-semibold text-textMain truncate">
               {analytics.leader?.player.name || '—'}
             </span>
-            <span className={`text-xs font-mono font-bold mt-1 ${(analytics.leader?.netProfit || 0) >= 0 ? 'text-success' : 'text-danger'}`}>
+            <span className={`text-xs font-mono font-semibold tabular-nums mt-1 ${(analytics.leader?.netProfit || 0) >= 0 ? 'text-success' : 'text-danger'}`}>
               {(analytics.leader?.netProfit || 0) >= 0 ? '+' : ''}
               {symbol}{(analytics.leader?.netProfit || 0).toFixed(2)} net
             </span>
           </div>
         </div>
 
-        <div className="bg-surface p-6 rounded-xl border border-borderBase">
+        <div className="bg-surface p-5 sm:p-6 rounded-xl border border-borderBase">
           <div className="flex justify-between items-start mb-2">
-            <span className="text-textMuted text-xs font-bold uppercase tracking-wider">Pot Volume Traded</span>
-            <div className="p-2 rounded-lg bg-red-500/10 text-red-500">
-              <Coins size={18} />
-            </div>
+            <span className="text-textMuted text-xs font-medium">Biggest Pot</span>
+            <Swords size={16} className="text-orange-500 shrink-0" />
           </div>
           <div className="flex flex-col">
-            <span className="text-2xl font-bold text-textMain font-mono tabular-nums">
-              {symbol}{analytics.totalPotVolume.toFixed(2)}
-            </span>
-            <span className="text-xs text-textMuted mt-1">Across {analytics.totalSettled} settled duels</span>
-          </div>
-        </div>
-
-        <div className="bg-surface p-6 rounded-xl border border-borderBase">
-          <div className="flex justify-between items-start mb-2">
-            <span className="text-textMuted text-xs font-bold uppercase tracking-wider">Biggest Pot</span>
-            <div className="p-2 rounded-lg bg-orange-500/10 text-orange-500">
-              <Swords size={18} />
-            </div>
-          </div>
-          <div className="flex flex-col">
-            <span className="text-2xl font-bold text-textMain font-mono tabular-nums">
+            <span className="text-2xl font-semibold text-textMain font-mono tabular-nums">
               {symbol}{analytics.largestPot.toFixed(2)}
             </span>
             <span className="text-xs text-textMuted mt-1">Highest single fixture stake pot</span>
           </div>
         </div>
-
-        <div className="bg-surface p-6 rounded-xl border border-borderBase">
-          <div className="flex justify-between items-start mb-2">
-            <span className="text-textMuted text-xs font-bold uppercase tracking-wider">Decisive Rate</span>
-            <div className="p-2 rounded-lg bg-red-500/10 text-red-500">
-              <Target size={18} />
-            </div>
-          </div>
-          <div className="flex flex-col">
-            <span className="text-2xl font-bold text-textMain font-mono tabular-nums">
-              {(
-                (bets.filter(
-                  (b) =>
-                    b.status === VersusBetStatus.PLAYER_A_WON ||
-                    b.status === VersusBetStatus.PLAYER_B_WON
-                ).length /
-                  analytics.totalSettled) *
-                100
-              ).toFixed(0)}%
-            </span>
-            <span className="text-xs text-textMuted mt-1">Duels ending with a clear winner</span>
-          </div>
-        </div>
       </div>
+
+      {/* Player Balances */}
+      {playerBalancesCard}
 
       {/* Player Balance Curve */}
       <div className="bg-surface rounded-xl border border-borderBase p-6">

@@ -1484,6 +1484,9 @@ const App: React.FC = () => {
                 bets={effectiveVersusBets}
                 players={effectiveVersusPlayers}
                 currency={currency}
+                onRenamePlayer={handleRenameVersusPlayer}
+                onSetPlayerBalance={handleSetVersusPlayerBalance}
+                onAddPlayer={handleAddVersusPlayer}
               />
             )}
 
