@@ -200,7 +200,10 @@ const VersusBetCard: React.FC<VersusBetCardProps> = ({
 
   const badge = getStatusBadge();
   const displayScore = bet.sideA.resultScore || bet.sideB.resultScore || '';
-  const displayNotes = cleanNotes(bet.sideA.notes || bet.sideB.notes);
+  const notesA = cleanNotes(bet.sideA.notes);
+  const notesB = cleanNotes(bet.sideB.notes);
+  const displayNotes =
+    notesA && notesB && notesA !== notesB ? `${nameA}: ${notesA} · ${nameB}: ${notesB}` : notesA || notesB;
 
   return (
     <div className="bg-surface rounded-xl border border-borderBase overflow-hidden">

@@ -4,7 +4,7 @@ import react from '@vitejs/plugin-react';
 
 export default defineConfig(({ mode }) => {
     const env = loadEnv(mode, '.', '');
-    // Netlify provides environment variables on process.env during build,
+    // Cloudflare Pages provides environment variables on process.env during build,
     // while local .env files are loaded via loadEnv. Check all possible names.
     const geminiKey = process.env.GEMINI_API_KEY 
       || env.GEMINI_API_KEY 

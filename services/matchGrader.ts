@@ -186,7 +186,7 @@ const isAwaySelection = (sel: string, awayTeam: string): boolean => {
 
 const isDrawSelection = (sel: string): boolean => {
   const s = sel.trim().toLowerCase();
-  return s === 'draw' || s === 'x' || s.startsWith('draw ') || s.startsWith('draw(');
+  return s === 'draw' || s === 'x' || s === 'tie' || s === 'same' || s === 'equal' || s.startsWith('draw ') || s.startsWith('draw(');
 };
 
 export const formatScoreLabel = (result: MatchResult): string => {
@@ -492,6 +492,12 @@ export const gradeMarketSelection = (
     }
 
     case BetType.BOOKINGS: {
+      // Handle legacy imported "Red Card" bets mistakenly tagged as BOOKINGS with Yes/No selection
+      if (extractNumber(sel) === null && (selLower.startsWith('yes') || selLower.startsWith('no'))) {
+        if (typeof result.redCard !== 'boolean') return null;
+        if (selLower.startsWith('yes')) return outcome(result.redCard, result.redCard ? 'Red card shown.' : 'No red card.');
+        return outcome(!result.redCard, result.redCard ? 'Red card shown.' : 'No red card.');
+      }
       if (!hasCards) return null;
       const line = extractNumber(sel);
       if (line === null) return null;
@@ -534,7 +540,7 @@ export const calculateSlipStatusFromLegs = (legs: Leg[]): SlipStatus => {
   return SlipStatus.WON;
 };
 
-const findAllMatchingResults = (
+export const findAllMatchingResults = (
   fixtureId: string | undefined,
   matchName: string,
   date: string,
@@ -597,7 +603,8 @@ export const applyMatchResultsToSlips = (
   let gradedLegCount = 0;
 
   const updatedSlips = slips.map((slip) => {
-    if (slip.status !== SlipStatus.PENDING) return slip;
+    // Still grade remaining PENDING legs (e.g. Bookings/Cards) even if another leg in the slip already LOST
+    if (!slip.legs.some((l) => l.status === LegStatus.PENDING)) return slip;
 
     let slipChanged = false;
     const newLegs = slip.legs.map((leg) => {
@@ -638,7 +645,7 @@ export const applyMatchResultsToVersusBets = (
   let gradedSideCount = 0;
 
   const updatedBets = bets.map((bet) => {
-    if (bet.status !== VersusBetStatus.PENDING) return bet;
+    if (bet.sideA.status !== LegStatus.PENDING && bet.sideB.status !== LegStatus.PENDING) return bet;
     const matches = findAllMatchingResults(bet.fixtureId, bet.matchName, bet.date, results);
     if (matches.length === 0) return bet;
 

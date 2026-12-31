@@ -90,7 +90,7 @@ export function computeScoreFetchRange(fixtureDates: string[]): {
 }
 
 /**
- * Calls the server-side Netlify Function (/api/fetch-scores) so the
+ * Calls the server-side Cloudflare Pages Function (/api/fetch-scores) so the
  * FOOTBALL_DATA_API_KEY stays private and never hits the browser bundle.
  */
 export async function fetchOfficialScoresFromApi(params?: {
@@ -114,7 +114,7 @@ export async function fetchOfficialScoresFromApi(params?: {
   }
   const suffix = qs.toString() ? `?${qs.toString()}` : '';
 
-  const endpoints = [`/api/fetch-scores${suffix}`, `/.netlify/functions/fetch-scores${suffix}`];
+  const endpoints = [`/api/fetch-scores${suffix}`];
   let lastError = 'Could not reach the score fetcher.';
 
   for (const url of endpoints) {
@@ -122,10 +122,10 @@ export async function fetchOfficialScoresFromApi(params?: {
       const res = await fetch(url, { method: 'GET' });
       const contentType = res.headers.get('content-type') || '';
 
-      // If Vite SPA fallback returned index.html (e.g., local preview without Netlify Functions)
+      // If Vite SPA fallback returned index.html (e.g., local preview without Cloudflare Pages Functions)
       if (contentType.includes('text/html')) {
         lastError =
-          'Auto-Fetch runs through your Netlify Function, so it only works on your live Netlify site after setting FOOTBALL_DATA_API_KEY in Netlify Environment Variables. You can still use manual Admin Score Entry right here.';
+          'Auto-Fetch runs through your Cloudflare Pages Function, so it only works on your live Cloudflare Pages site after setting FOOTBALL_DATA_API_KEY under Settings → Variables and Secrets. You can still use manual Admin Score Entry right here.';
         continue;
       }
 

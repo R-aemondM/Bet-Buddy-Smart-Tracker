@@ -274,6 +274,8 @@ export const NewSlipForm: React.FC<NewSlipFormProps> = ({ initialData, onSave, o
           type = BetType.ODD_EVEN;
           if (selUpper.includes('EVEN')) selection = 'Even';
           else if (selUpper.includes('ODD')) selection = 'Odd';
+        } else if (mUpper.includes('RED CARD') || mUpper.includes('SENDING OFF')) {
+          type = BetType.SENDING_OFF;
         } else if (mUpper.includes('TOTAL') || mUpper.includes('OVER/UNDER') || mUpper.includes('GOALS')) {
           if (mUpper.includes('BOOKING') || mUpper.includes('CARD')) type = BetType.BOOKINGS;
           else if (mUpper.includes('CORNER')) type = BetType.TOTAL_CORNERS;
@@ -294,7 +296,6 @@ export const NewSlipForm: React.FC<NewSlipFormProps> = ({ initialData, onSave, o
           else type = BetType.TOTAL_CORNERS;
         } else if (mUpper.includes('DOUBLE CHANCE')) type = BetType.DOUBLE_CHANCE;
         else if (mUpper.includes('DRAW NO BET') || mUpper.includes('DNB')) type = BetType.DRAW_NO_BET;
-        else if (mUpper.includes('RED CARD') || mUpper.includes('SENDING OFF')) type = BetType.SENDING_OFF;
         else if (mUpper.includes('EXACT GOAL') || mUpper.includes('NUMBER OF GOALS')) type = BetType.EXACT_GOALS;
         else if (mUpper.includes('GOAL RANGE') || mUpper.includes('GOALS RANGE') || mUpper.includes('GOAL INTERVAL')) type = BetType.GOAL_RANGE;
         else if (mUpper.includes('OUTRIGHT') || mUpper.includes('FUTURES') || mUpper.includes('TOURNAMENT') || mUpper.includes('CHAMPION')) type = BetType.OUTRIGHT;

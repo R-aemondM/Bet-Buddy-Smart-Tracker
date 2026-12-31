@@ -337,6 +337,7 @@ const App: React.FC = () => {
       },
       (error) => {
         console.warn('Could not subscribe to matchResults:', error);
+        showToast('Live result updates paused — check your connection or sign in again.');
       }
     );
   }, [authReady, user?.uid]);
@@ -836,13 +837,21 @@ const App: React.FC = () => {
 
   // Deterministic Zero-AI Score Sync using published Admin Match Results
   const applyResultsList = async (resultsList: MatchResult[]) => {
+    const failedWrites: string[] = [];
+
     const soloRes = applyMatchResultsToSlips(slips, resultsList);
     if (soloRes.changedIds.length > 0) {
       setSlips(soloRes.updatedSlips);
       if (user) {
         for (const id of soloRes.changedIds) {
           const updated = soloRes.updatedSlips.find(s => s.id === id);
-          if (updated) await saveSoloSlipToCloud(user.uid, updated, true).catch(() => {});
+          if (!updated) continue;
+          try {
+            await saveSoloSlipToCloud(user.uid, updated, true);
+          } catch (err: any) {
+            console.error('Failed to persist graded solo slip:', id, err);
+            failedWrites.push(`solo slip ${id.slice(0, 6)}`);
+          }
         }
       }
     }
@@ -852,29 +861,46 @@ const App: React.FC = () => {
       if (activeRoom && user) {
         for (const id of vRes.changedIds) {
           const updated = vRes.updatedBets.find(b => b.id === id);
-          if (updated) await saveOnlineVersusBet(activeRoom.id, user.uid, updated, true).catch(() => {});
+          if (!updated) continue;
+          try {
+            await saveOnlineVersusBet(activeRoom.id, user.uid, updated, true);
+          } catch (err: any) {
+            console.error('Failed to persist graded versus bet:', id, err);
+            failedWrites.push(`versus duel ${updated.matchName}`);
+          }
         }
       } else {
         setVersusBets(vRes.updatedBets);
       }
     }
 
-    return { soloGraded: soloRes.gradedLegCount, versusGraded: vRes.gradedSideCount };
+    if (failedWrites.length > 0) {
+      showToast(`Could not save confirmed result for ${failedWrites[0]}. Check your connection or permissions.`);
+    }
+
+    return { soloGraded: soloRes.gradedLegCount, versusGraded: vRes.gradedSideCount, failedCount: failedWrites.length };
   };
 
   // Automatically confirm pending bets on user devices whenever published results arrive or update
   const autoGradingBusyRef = React.useRef(false);
+  const autoGradingQueuedRef = React.useRef(false);
+  const [autoGradeRetryTick, setAutoGradeRetryTick] = useState(0);
   useEffect(() => {
-    if (!authReady || !user || matchResults.length === 0 || autoGradingBusyRef.current) return;
+    if (!authReady || !user || matchResults.length === 0) return;
+    if (autoGradingBusyRef.current) {
+      autoGradingQueuedRef.current = true;
+      return;
+    }
     const soloPreview = applyMatchResultsToSlips(slips, matchResults);
     const versusPreview = applyMatchResultsToVersusBets(effectiveVersusBets, matchResults);
     if (soloPreview.changedIds.length === 0 && versusPreview.changedIds.length === 0) return;
 
     autoGradingBusyRef.current = true;
+    autoGradingQueuedRef.current = false;
     (async () => {
       try {
         const counts = await applyResultsList(matchResults);
-        if (counts.soloGraded > 0 || counts.versusGraded > 0) {
+        if (counts.failedCount === 0 && (counts.soloGraded > 0 || counts.versusGraded > 0)) {
           showToast(
             `Confirmed ${counts.soloGraded} solo leg${counts.soloGraded === 1 ? '' : 's'} & ${counts.versusGraded} versus pick${counts.versusGraded === 1 ? '' : 's'} from official results.`
           );
@@ -883,10 +909,14 @@ const App: React.FC = () => {
         console.warn('Auto-grading from published results failed:', err);
       } finally {
         autoGradingBusyRef.current = false;
+        if (autoGradingQueuedRef.current) {
+          autoGradingQueuedRef.current = false;
+          setAutoGradeRetryTick(t => t + 1);
+        }
       }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [authReady, user?.uid, matchResults, slips, effectiveVersusBets, activeRoom?.id]);
+  }, [authReady, user?.uid, matchResults, slips, effectiveVersusBets, activeRoom?.id, autoGradeRetryTick]);
 
   const handleSyncOfficialResults = async () => {
     if (!user) {
@@ -915,15 +945,13 @@ const App: React.FC = () => {
     if (!silent) setIsSyncingResults(true);
     try {
       const pendingFixtures: Array<{ fixtureId?: string; matchName: string; date: string }> = [];
-      slips
-        .filter(s => s.status === SlipStatus.PENDING)
-        .forEach(s =>
-          s.legs
-            .filter(l => l.status === LegStatus.PENDING)
-            .forEach(l => pendingFixtures.push({ fixtureId: l.fixtureId, matchName: l.matchName, date: l.date }))
-        );
+      slips.forEach(s =>
+        s.legs
+          .filter(l => l.status === LegStatus.PENDING)
+          .forEach(l => pendingFixtures.push({ fixtureId: l.fixtureId, matchName: l.matchName, date: l.date }))
+      );
       effectiveVersusBets
-        .filter(b => b.status === VersusBetStatus.PENDING)
+        .filter(b => b.sideA.status === LegStatus.PENDING || b.sideB.status === LegStatus.PENDING)
         .forEach(b => pendingFixtures.push({ fixtureId: b.fixtureId, matchName: b.matchName, date: b.date }));
 
       if (pendingFixtures.length === 0) {
@@ -983,7 +1011,14 @@ const App: React.FC = () => {
       if (isAdmin && user) {
         for (const m of matched) {
           const existsAlready = matchResults.some(r => r.id === m.id);
-          await publishMatchResult({ ...m, fixtureId: m.fixtureId || m.id, published: true }, user.uid, existsAlready).catch(() => {});
+          try {
+            await publishMatchResult({ ...m, fixtureId: m.fixtureId || m.id, published: true }, user.uid, existsAlready);
+          } catch (err: any) {
+            console.error('Failed to publish auto-fetched score:', m.matchName, err);
+            if (!silent) {
+              showToast(`Could not publish ${m.matchName} to everyone.`);
+            }
+          }
         }
         setMatchResults(mergedList);
       }
@@ -1017,10 +1052,10 @@ const App: React.FC = () => {
 
     const todayStr = new Date().toISOString().split('T')[0];
     const hasDueSolo = slips.some(
-      s => s.status === SlipStatus.PENDING && s.legs.some(l => l.status === LegStatus.PENDING && l.date <= todayStr)
+      s => s.legs.some(l => l.status === LegStatus.PENDING && l.date <= todayStr)
     );
     const hasDueVersus = effectiveVersusBets.some(
-      b => b.status === VersusBetStatus.PENDING && b.date <= todayStr
+      b => (b.sideA.status === LegStatus.PENDING || b.sideB.status === LegStatus.PENDING) && b.date <= todayStr
     );
     if (!hasDueSolo && !hasDueVersus) return;
 
@@ -1039,8 +1074,12 @@ const App: React.FC = () => {
     if (!user) throw new Error('You must be signed in as admin.');
     const saved = await publishMatchResult(result, user.uid, existsAlready);
     const nextResults = [saved, ...matchResults.filter(r => r.id !== saved.id)];
-    setMatchResults(nextResults);
-    return applyResultsList(nextResults);
+    setMatchResults(prev => [saved, ...prev.filter(r => r.id !== saved.id)]);
+    const counts = await applyResultsList(nextResults);
+    if (counts.failedCount > 0) {
+      throw new Error(`Result published, but ${counts.failedCount} bet save${counts.failedCount === 1 ? '' : 's'} failed to sync.`);
+    }
+    return counts;
   };
 
   const handleAdminDeleteResult = async (matchId: string) => {

@@ -71,7 +71,7 @@ export const FixturePickerModal: React.FC<FixturePickerModalProps> = ({
     } catch (err: any) {
       setError(
         err?.message ||
-          'Could not load upcoming fixtures. Make sure you are on your live Netlify site with FOOTBALL_DATA_API_KEY configured.'
+          'Could not load upcoming fixtures. Make sure you are on your live Cloudflare Pages site with FOOTBALL_DATA_API_KEY configured.'
       );
     } finally {
       setLoading(false);

@@ -12,10 +12,11 @@ import {
   CloudDownload,
   RefreshCw,
 } from 'lucide-react';
-import { Slip, SlipStatus, LegStatus, VersusBet, VersusBetStatus } from '../types';
+import { BetType, Slip, LegStatus, VersusBet } from '../types';
 import {
   MatchResult,
   buildMatchResultId,
+  findAllMatchingResults,
   formatScoreLabel,
   parseFixtureName,
 } from '../services/matchGrader';
@@ -46,6 +47,10 @@ interface PendingFixtureSuggestion {
   league: string;
   date: string;
   count: number;
+  needsCards: boolean;
+  needsRedCard: boolean;
+  needsCorners: boolean;
+  needsHT: boolean;
 }
 
 export const AdminScoreModal: React.FC<AdminScoreModalProps> = ({
@@ -90,13 +95,36 @@ export const AdminScoreModal: React.FC<AdminScoreModalProps> = ({
 
   const pendingFixtures = useMemo<PendingFixtureSuggestion[]>(() => {
     const map = new Map<string, PendingFixtureSuggestion>();
-    const add = (mName: string, lg: string | undefined, dt: string, fxId?: string) => {
+    const add = (
+      mName: string,
+      lg: string | undefined,
+      dt: string,
+      market: BetType,
+      fxId?: string
+    ) => {
       if (!mName.trim()) return;
       const key = fxId || `${dt}|${mName.trim().toLowerCase()}`;
+      const needsCards = market === BetType.BOOKINGS || market === BetType.BOOKINGS_1X2;
+      const needsRedCard = market === BetType.SENDING_OFF;
+      const needsCorners =
+        market === BetType.TOTAL_CORNERS ||
+        market === BetType.CORNER_1X2 ||
+        market === BetType.CORNER_HANDICAP;
+      const needsHT =
+        market === BetType.HALF_TIME_WINNER ||
+        market === BetType.HALF_TIME_DOUBLE_CHANCE ||
+        market === BetType.HALF_TIME_BTTS ||
+        market === BetType.HALVES_BTTS ||
+        market === BetType.WIN_EITHER_HALF;
+
       const existing = map.get(key);
       if (existing) {
         existing.count += 1;
         if (!existing.fixtureId && fxId) existing.fixtureId = fxId;
+        existing.needsCards = existing.needsCards || needsCards;
+        existing.needsRedCard = existing.needsRedCard || needsRedCard;
+        existing.needsCorners = existing.needsCorners || needsCorners;
+        existing.needsHT = existing.needsHT || needsHT;
       } else {
         map.set(key, {
           key,
@@ -105,21 +133,29 @@ export const AdminScoreModal: React.FC<AdminScoreModalProps> = ({
           league: lg || '',
           date: dt || today,
           count: 1,
+          needsCards,
+          needsRedCard,
+          needsCorners,
+          needsHT,
         });
       }
     };
 
-    slips
-      .filter((s) => s.status === SlipStatus.PENDING)
-      .forEach((s) =>
-        s.legs
-          .filter((l) => l.status === LegStatus.PENDING)
-          .forEach((l) => add(l.matchName, l.league, l.date, l.fixtureId))
-      );
+    // Include lost accumulators that still have pending Bookings/Cards/Corners legs
+    slips.forEach((s) =>
+      s.legs
+        .filter((l) => l.status === LegStatus.PENDING)
+        .forEach((l) => add(l.matchName, l.league, l.date, l.type, l.fixtureId))
+    );
 
-    versusBets
-      .filter((b) => b.status === VersusBetStatus.PENDING)
-      .forEach((b) => add(b.matchName, b.league, b.date, b.fixtureId));
+    versusBets.forEach((b) => {
+      if (b.sideA.status === LegStatus.PENDING) {
+        add(b.matchName, b.league, b.date, b.sideA.market, b.fixtureId);
+      }
+      if (b.sideB.status === LegStatus.PENDING) {
+        add(b.matchName, b.league, b.date, b.sideB.market, b.fixtureId);
+      }
+    });
 
     return Array.from(map.values()).sort((a, b) => b.count - a.count || a.date.localeCompare(b.date));
   }, [slips, versusBets, today]);
@@ -149,6 +185,18 @@ export const AdminScoreModal: React.FC<AdminScoreModalProps> = ({
   };
 
   const fillFromFixture = (f: PendingFixtureSuggestion) => {
+    const existingMatches = findAllMatchingResults(f.fixtureId, f.matchName, f.date, results);
+    if (existingMatches.length > 0) {
+      loadForEdit(existingMatches[0]);
+      if (!existingMatches[0].fixtureId && f.fixtureId) {
+        setFixtureId(f.fixtureId);
+      }
+      if (f.needsCards || f.needsRedCard || f.needsCorners || f.needsHT) {
+        setShowAdvanced(true);
+      }
+      return;
+    }
+
     const parsed = parseFixtureName(f.matchName);
     setEditingId(null);
     setFixtureId(f.fixtureId);
@@ -158,6 +206,9 @@ export const AdminScoreModal: React.FC<AdminScoreModalProps> = ({
     setLeague(f.league);
     setDate(f.date);
     setStatus('FT');
+    if (f.needsCards || f.needsRedCard || f.needsCorners || f.needsHT) {
+      setShowAdvanced(true);
+    }
     setError(null);
     setFeedback(null);
   };
@@ -232,7 +283,13 @@ export const AdminScoreModal: React.FC<AdminScoreModalProps> = ({
   };
 
   const fillFromApiDraft = (draft: ApiMatchDraft) => {
-    const existing = results.find((r) => r.id === draft.id);
+    const matchedExisting = findAllMatchingResults(
+      draft.fixtureId || draft.id,
+      draft.matchName,
+      draft.date,
+      results
+    );
+    const existing = results.find((r) => r.id === draft.id) || matchedExisting[0];
     setEditingId(existing ? existing.id : null);
     setFixtureId(draft.fixtureId || draft.id);
     setMatchName(draft.matchName);
@@ -317,12 +374,15 @@ export const AdminScoreModal: React.FC<AdminScoreModalProps> = ({
     const hg = Math.max(0, parseInt(homeGoals, 10) || 0);
     const ag = Math.max(0, parseInt(awayGoals, 10) || 0);
 
-    const id = editingId || fixtureId || buildMatchResultId(finalMatchName, date);
-    const existsAlready = editingId !== null || results.some((r) => r.id === id);
+    const matchedExisting = !editingId
+      ? findAllMatchingResults(fixtureId, finalMatchName, date, results)[0]
+      : undefined;
+    const id = editingId || matchedExisting?.id || fixtureId || buildMatchResultId(finalMatchName, date);
+    const existsAlready = editingId !== null || Boolean(matchedExisting) || results.some((r) => r.id === id);
 
     const payload: Omit<MatchResult, 'enteredBy' | 'updatedAtMs'> = {
       id,
-      fixtureId: fixtureId || (id.startsWith('fd_') ? id : undefined),
+      fixtureId: fixtureId || matchedExisting?.fixtureId || (id.startsWith('fd_') ? id : undefined),
       matchName: finalMatchName,
       homeTeam: finalHome,
       awayTeam: finalAway,
@@ -356,8 +416,19 @@ export const AdminScoreModal: React.FC<AdminScoreModalProps> = ({
     setBusy(true);
     try {
       const stats = await onPublishResult(payload, existsAlready);
+      const extras: string[] = [];
+      if (typeof payload.homeCards === 'number' && typeof payload.awayCards === 'number') {
+        extras.push(`Cards ${payload.homeCards}-${payload.awayCards}`);
+      }
+      if (typeof payload.redCard === 'boolean') {
+        extras.push(payload.redCard ? 'Red card' : 'No red card');
+      }
+      if (typeof payload.homeCorners === 'number' && typeof payload.awayCorners === 'number') {
+        extras.push(`Corners ${payload.homeCorners}-${payload.awayCorners}`);
+      }
+      const extraLabel = extras.length > 0 ? ` · ${extras.join(' · ')}` : '';
       setFeedback(
-        `Published ${finalMatchName} (${status === 'VOID' ? 'VOID' : `${hg}-${ag} FT`}). Automatically graded ${stats.soloGraded} solo leg${stats.soloGraded === 1 ? '' : 's'} & ${stats.versusGraded} versus pick${stats.versusGraded === 1 ? '' : 's'}.`
+        `Published ${finalMatchName} (${status === 'VOID' ? 'VOID' : `${hg}-${ag} FT`}${extraLabel}). Graded ${stats.soloGraded} solo leg${stats.soloGraded === 1 ? '' : 's'} & ${stats.versusGraded} versus pick${stats.versusGraded === 1 ? '' : 's'}.`
       );
       resetForm();
     } catch (e: any) {
@@ -492,6 +563,11 @@ export const AdminScoreModal: React.FC<AdminScoreModalProps> = ({
                   >
                     {f.matchName}{' '}
                     <span className="text-textMuted font-mono">({f.date.slice(5)})</span>
+                    {(f.needsCards || f.needsRedCard) && (
+                      <span className="text-orange-500 ml-1.5 font-semibold text-[10px]">
+                        {f.needsCards && f.needsRedCard ? 'Cards + Red' : f.needsRedCard ? 'Red card' : 'Cards'}
+                      </span>
+                    )}
                     {f.fixtureId && <span className="text-success ml-1.5 font-mono text-[10px]">● ID</span>}
                   </button>
                 ))}

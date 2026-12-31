@@ -1,22 +1,20 @@
 /**
- * Netlify Serverless Function: Fetch official football fixtures & scores
+ * Cloudflare Pages Function: Fetch official football fixtures & scores
  * from football-data.org v4 (12 top competitions on free tier) using a
- * private server-side API key.
+ * private server-side secret.
  *
- * Environment variable required on Netlify:
- *   FOOTBALL_DATA_API_KEY=<your free token from football-data.org>
+ * Secret required in Cloudflare Pages:
+ *   Settings -> Variables and Secrets -> FOOTBALL_DATA_API_KEY
  *
  * Endpoints:
  *   GET /api/fetch-scores?mode=results&dateFrom=YYYY-MM-DD&dateTo=YYYY-MM-DD
  *   GET /api/fetch-scores?mode=fixtures&dateFrom=YYYY-MM-DD&dateTo=YYYY-MM-DD
  *   GET /api/fetch-scores?mode=all&dateFrom=YYYY-MM-DD&dateTo=YYYY-MM-DD
- *   (also works at /.netlify/functions/fetch-scores)
  */
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const COMP_RE = /^[A-Z0-9,]{2,40}$/;
 
-// All 12 competitions included in football-data.org free tier
 const LEAGUE_CODE_MAP = {
   PL: 'Premier League',
   PD: 'La Liga',
@@ -39,17 +37,17 @@ const JSON_HEADERS = {
   'Access-Control-Allow-Headers': 'Content-Type',
 };
 
-const buildJsonResponse = (statusCode, body, cacheSeconds = 0) => ({
-  statusCode,
-  headers: {
-    ...JSON_HEADERS,
-    'Cache-Control':
-      cacheSeconds > 0
-        ? `public, s-maxage=${cacheSeconds}, stale-while-revalidate=${cacheSeconds * 2}`
-        : 'no-store',
-  },
-  body: JSON.stringify(body),
-});
+const buildJsonResponse = (status, body, cacheSeconds = 0) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      ...JSON_HEADERS,
+      'Cache-Control':
+        cacheSeconds > 0
+          ? `public, max-age=${cacheSeconds}, s-maxage=${cacheSeconds}, stale-while-revalidate=${cacheSeconds * 2}`
+          : 'no-store',
+    },
+  });
 
 const toIsoDate = (dateObj) => dateObj.toISOString().split('T')[0];
 
@@ -199,33 +197,55 @@ const mapFixtureRecord = (m, fallbackDate) => {
   return fixture;
 };
 
-export const handler = async (event) => {
-  if (event.httpMethod === 'OPTIONS') {
-    return { statusCode: 204, headers: JSON_HEADERS, body: '' };
+export async function onRequest(context) {
+  const { request, env, waitUntil } = context;
+
+  if (request.method === 'OPTIONS') {
+    return new Response(null, { status: 204, headers: JSON_HEADERS });
   }
 
-  if (event.httpMethod !== 'GET') {
+  if (request.method !== 'GET') {
     return buildJsonResponse(405, { error: 'Method not allowed.' });
   }
 
-  const apiKey = (process.env.FOOTBALL_DATA_API_KEY || '').trim();
+  const apiKey = String(env?.FOOTBALL_DATA_API_KEY || '').trim();
   if (!apiKey) {
     return buildJsonResponse(503, {
       code: 'MISSING_API_KEY',
       error:
-        'FOOTBALL_DATA_API_KEY is not configured yet. Add your free football-data.org API key in Netlify Site Configuration → Environment variables, then redeploy.',
+        'FOOTBALL_DATA_API_KEY is not configured yet. Add your free football-data.org API key in Cloudflare -> Settings -> Runtime variables and secrets, then redeploy.',
     });
   }
 
-  const params = event.queryStringParameters || {};
-  const rawMode = String(params.mode || 'results').toLowerCase();
+  const reqUrl = new URL(request.url);
+  const rawMode = String(reqUrl.searchParams.get('mode') || 'results').toLowerCase();
   const mode = rawMode === 'fixtures' || rawMode === 'all' ? rawMode : 'results';
 
-  const { dateFrom, dateTo } = normalizeRange(params.dateFrom, params.dateTo, mode);
-  const competitions =
-    params.competitions && COMP_RE.test(params.competitions.toUpperCase())
-      ? params.competitions.toUpperCase()
-      : '';
+  const { dateFrom, dateTo } = normalizeRange(
+    reqUrl.searchParams.get('dateFrom'),
+    reqUrl.searchParams.get('dateTo'),
+    mode
+  );
+  const rawComps = (reqUrl.searchParams.get('competitions') || '').toUpperCase();
+  const competitions = rawComps && COMP_RE.test(rawComps) ? rawComps : '';
+
+  const cacheKeyUrl = new URL('/api/fetch-scores', reqUrl.origin);
+  cacheKeyUrl.searchParams.set('mode', mode);
+  cacheKeyUrl.searchParams.set('dateFrom', dateFrom);
+  cacheKeyUrl.searchParams.set('dateTo', dateTo);
+  if (competitions) cacheKeyUrl.searchParams.set('competitions', competitions);
+  const cacheKey = new Request(cacheKeyUrl.toString(), { method: 'GET' });
+
+  // Use Cloudflare edge cache to protect football-data.org's 10 req/min free cap
+  const edgeCache = typeof caches !== 'undefined' && caches.default ? caches.default : null;
+  if (edgeCache) {
+    try {
+      const cached = await edgeCache.match(cacheKey);
+      if (cached) return cached;
+    } catch {
+      // Ignore cache lookup errors and fetch fresh
+    }
+  }
 
   const apiUrl = new URL('https://api.football-data.org/v4/matches');
   apiUrl.searchParams.set('dateFrom', dateFrom);
@@ -252,7 +272,8 @@ export const handler = async (event) => {
     if (res.status === 401 || res.status === 403) {
       return buildJsonResponse(res.status, {
         code: 'INVALID_API_KEY',
-        error: 'Your FOOTBALL_DATA_API_KEY was rejected by football-data.org. Double-check the key in Netlify environment variables.',
+        error:
+          'Your FOOTBALL_DATA_API_KEY was rejected by football-data.org. Double-check the secret in Cloudflare Pages settings.',
       });
     }
 
@@ -278,7 +299,7 @@ export const handler = async (event) => {
     const cacheSeconds = mode === 'fixtures' ? 1800 : 300;
     const leagues = Object.entries(LEAGUE_CODE_MAP).map(([code, name]) => ({ code, name }));
 
-    return buildJsonResponse(
+    const response = buildJsonResponse(
       200,
       {
         mode,
@@ -295,10 +316,16 @@ export const handler = async (event) => {
       },
       cacheSeconds
     );
+
+    if (edgeCache && typeof waitUntil === 'function') {
+      waitUntil(edgeCache.put(cacheKey, response.clone()).catch(() => {}));
+    }
+
+    return response;
   } catch {
     return buildJsonResponse(502, {
       code: 'NETWORK_ERROR',
       error: 'Could not reach football-data.org. Try again or use Admin Score Entry.',
     });
   }
-};
+}
