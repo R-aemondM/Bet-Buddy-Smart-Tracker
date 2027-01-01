@@ -1119,13 +1119,13 @@ const App: React.FC = () => {
   return (
     <div className="min-h-screen bg-background pb-20 md:pb-8 transition-colors duration-150">
       <header className="bg-surface/95 backdrop-blur-md border-b border-borderBase sticky top-0 z-50 transition-colors">
-        <div className="max-w-6xl mx-auto px-4 h-14 sm:h-16 flex items-center justify-between gap-4 sm:gap-8">
+        <div className="max-w-6xl mx-auto px-3 sm:px-4 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-4 lg:gap-8">
           <div className="flex items-center gap-2 shrink-0">
             <h1 className="font-display text-2xl sm:text-[26px] font-bold text-textMain tracking-tight leading-none whitespace-nowrap">
               Hot <span className={appMode === 'versus' ? 'text-red-500' : 'text-primary'}>Streak</span>
             </h1>
           </div>
-          <nav className="hidden md:flex items-center gap-6 h-full">
+          <nav className="hidden md:flex items-center gap-3.5 lg:gap-6 h-full min-w-0">
             <NavButton active={activeTab === 'dashboard'} onClick={() => setActiveTab('dashboard')} label="Overview" isVersus={appMode === 'versus'} />
             <NavButton
               active={activeTab === 'active'}
@@ -1174,6 +1174,22 @@ const App: React.FC = () => {
                   <span className="hidden lg:inline">Scores</span>
                 </button>
               )}
+              <button
+                type="button"
+                onClick={() => {
+                  if (appMode === 'solo') {
+                    setEditingSlip(null);
+                  } else {
+                    setEditingVersusBet(null);
+                  }
+                  setActiveTab('create');
+                }}
+                className={`flex ${appMode === 'versus' ? 'bg-red-600 hover:bg-red-700' : 'bg-primary hover:bg-blue-700'} text-white px-2.5 sm:px-3 lg:px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold items-center gap-1.5 transition-colors whitespace-nowrap shrink-0`}
+                title={appMode === 'solo' ? 'Add New Bet' : 'New Duel'}
+              >
+                <PlusCircle size={16} className="shrink-0" />
+                <span className="hidden sm:inline">{appMode === 'solo' ? 'Add New Bet' : 'New Duel'}</span>
+              </button>
               {user ? (
                 <button
                   onClick={signOutUser}
@@ -1198,20 +1214,6 @@ const App: React.FC = () => {
                 </button>
               )}
               <button onClick={() => setShowSettings(true)} className="p-2 rounded-lg text-textMuted hover:text-textMain hover:bg-inputBg transition-colors" aria-label="Settings"><SettingsIcon size={18} /></button>
-              <button
-                onClick={() => {
-                  if (appMode === 'solo') {
-                    setEditingSlip(null);
-                  } else {
-                    setEditingVersusBet(null);
-                  }
-                  setActiveTab('create');
-                }}
-                className={`hidden md:flex ${appMode === 'versus' ? 'bg-red-600 hover:bg-red-700' : 'bg-primary hover:bg-blue-700'} text-white px-4 py-2 rounded-lg text-sm font-semibold items-center gap-1.5 transition-colors whitespace-nowrap shrink-0`}
-              >
-                <PlusCircle size={16} />
-                <span>{appMode === 'solo' ? 'New Bet' : 'New Duel'}</span>
-              </button>
             </div>
           </div>
         </div>
@@ -1467,7 +1469,23 @@ const App: React.FC = () => {
                 </div>
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
                   <div className="lg:col-span-2 space-y-4">
-                    <div className="flex items-center justify-between"><h2 className="text-xl font-bold text-textMain flex items-center gap-2"><History className="text-textMuted" size={20} /> Recent Activity</h2></div>
+                    <div className="flex items-center justify-between gap-3">
+                      <h2 className="text-xl font-bold text-textMain flex items-center gap-2 min-w-0">
+                        <History className="text-textMuted shrink-0" size={20} />
+                        <span className="truncate">Recent Activity</span>
+                      </h2>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingSlip(null);
+                          setActiveTab('create');
+                        }}
+                        className="bg-primary hover:bg-blue-700 text-white px-3.5 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+                      >
+                        <PlusCircle size={15} className="shrink-0" />
+                        <span>Add New Bet</span>
+                      </button>
+                    </div>
                     <SlipList slips={slips.filter(s => selectedFolder === 'All' || s.folder === selectedFolder).slice(0, 5)} onUpdateSlip={handleUpdateSlip} onEditSlip={handleEditSlip} onDeleteSlip={handleDeleteSlip} currency={currency} />
                   </div>
                   <div className="space-y-6">
