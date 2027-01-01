@@ -124,6 +124,7 @@ export const AdminScoreModal: React.FC<AdminScoreModalProps> = ({
     matchedLabels: string[];
     rawText: string;
   } | null>(null);
+  const [statsNotice, setStatsNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   const loadParsedStatsIntoPreview = (parsed: ParsedMatchStats) => {
     setParsedStats({
@@ -139,21 +140,25 @@ export const AdminScoreModal: React.FC<AdminScoreModalProps> = ({
       rawText: parsed.rawText,
     });
     if (parsed.matchedLabels.length === 0) {
-      setError('Could not recognize standard stats rows (Corners, Yellow cards, Red cards). Check the raw text preview or enter manually.');
+      setStatsNotice({
+        type: 'err',
+        text: 'Could not recognize standard stats rows (Corners, Yellow cards, Red cards). Check the screenshot or enter manually.',
+      });
     } else {
-      setError(null);
-      setFeedback(`Detected ${parsed.matchedLabels.join(', ')} locally (no AI). Review the preview and click "Apply to Form".`);
+      setStatsNotice({
+        type: 'ok',
+        text: `Detected ${parsed.matchedLabels.join(', ')}. Review below and click "Apply to Form".`,
+      });
     }
   };
 
   const handleStatsImageFile = async (file: File | Blob | null | undefined) => {
     if (!file) return;
     if (!file.type.startsWith('image/')) {
-      setError('Please upload or paste an image screenshot (PNG, JPG, or WebP).');
+      setStatsNotice({ type: 'err', text: 'Please upload or paste an image screenshot (PNG, JPG, or WebP).' });
       return;
     }
-    setError(null);
-    setFeedback(null);
+    setStatsNotice(null);
     setStatsBusy(true);
     setStatsProgress(5);
     setStatsStatusText('Preparing image...');
@@ -164,7 +169,7 @@ export const AdminScoreModal: React.FC<AdminScoreModalProps> = ({
       });
       loadParsedStatsIntoPreview(parsed);
     } catch (e: any) {
-      setError(e?.message || 'Could not read screenshot. Try pasting the stats text instead.');
+      setStatsNotice({ type: 'err', text: e?.message || 'Could not read screenshot. Try pasting the stats text instead.' });
     } finally {
       setStatsBusy(false);
       setStatsProgress(0);
@@ -285,13 +290,14 @@ export const AdminScoreModal: React.FC<AdminScoreModalProps> = ({
     setFirstScorer('');
     setNotes('');
     setParsedStats(null);
+    setStatsNotice(null);
     setStatsPasteText('');
     setShowStatsPaste(false);
   };
 
   const handleParseStatsPaste = () => {
     if (!statsPasteText.trim()) {
-      setError('Paste team stats text first (e.g. "2 Yellow cards 2").');
+      setStatsNotice({ type: 'err', text: 'Paste team stats text first (e.g. "2 Yellow cards 2").' });
       return;
     }
     const parsed = parseTeamStatsText(statsPasteText);
@@ -368,11 +374,13 @@ export const AdminScoreModal: React.FC<AdminScoreModalProps> = ({
     setParsedStats(null);
     setStatsPasteText('');
     setShowStatsPaste(false);
-    setError(null);
-    setFeedback(
+    setStatsNotice(
       applied.length > 0
-        ? `Applied ${applied.join(' · ')}. Double-check the fixture name & score, then click "${editingId ? 'Update & Re-Grade' : 'Publish & Grade All'}".`
-        : 'No stat values to apply.'
+        ? {
+            type: 'ok',
+            text: `Applied ${applied.join(' · ')}. Click "${editingId ? 'Update & Re-Grade' : 'Publish & Grade All'}" when ready.`,
+          }
+        : { type: 'err', text: 'No stat values to apply.' }
     );
   };
 
@@ -631,13 +639,13 @@ export const AdminScoreModal: React.FC<AdminScoreModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-[110] bg-background/80 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in">
-      <div className="bg-surface border border-orange-500/30 rounded-xl shadow-2xl w-full max-w-2xl overflow-hidden max-h-[90vh] flex flex-col">
-        <div className="p-4 sm:p-5 border-b border-borderBase flex justify-between items-center bg-inputBg">
-          <div>
-            <h3 className="font-bold text-textMain flex items-center gap-2 text-lg">
-              <ClipboardCheck size={20} className="text-orange-500" />
-              Admin Score Entry
+    <div className="fixed inset-0 z-[110] bg-background/80 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-4 overflow-hidden">
+      <div className="bg-surface border border-orange-500/30 rounded-xl shadow-2xl w-full max-w-2xl overflow-hidden max-h-[90vh] flex flex-col min-w-0">
+        <div className="p-3.5 sm:p-5 border-b border-borderBase flex justify-between items-center gap-3 bg-inputBg shrink-0">
+          <div className="min-w-0">
+            <h3 className="font-bold text-textMain flex items-center gap-2 text-base sm:text-lg">
+              <ClipboardCheck size={19} className="text-orange-500 shrink-0" />
+              <span className="truncate">Admin Score Entry</span>
             </h3>
             <p className="text-xs text-textMuted mt-0.5">
               Enter a match result once — pure math automatically grades every matching Solo slip &amp; Versus duel (zero AI).
@@ -646,13 +654,13 @@ export const AdminScoreModal: React.FC<AdminScoreModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="text-textMuted hover:text-textMain p-1.5 rounded-lg hover:bg-surface"
+            className="text-textMuted hover:text-textMain p-1.5 rounded-lg hover:bg-surface shrink-0"
           >
             <X size={20} />
           </button>
         </div>
 
-        <div className="p-5 space-y-5 overflow-y-auto">
+        <div className="p-3.5 sm:p-5 space-y-4 sm:space-y-5 overflow-y-auto overflow-x-hidden overscroll-contain min-w-0">
           {feedback && (
             <div className="p-3 rounded-lg bg-success/10 border border-success/30 text-success text-xs font-semibold flex items-center gap-2">
               <CheckCircle2 size={16} className="shrink-0" />
@@ -768,7 +776,7 @@ export const AdminScoreModal: React.FC<AdminScoreModalProps> = ({
           )}
 
           {/* Score Entry Form */}
-          <div className="p-4 rounded-xl bg-background border border-borderBase space-y-4">
+          <div className="p-3 sm:p-4 rounded-xl bg-background border border-borderBase space-y-4 min-w-0 w-full overflow-hidden">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold uppercase tracking-wider text-orange-500">
                 {editingId ? 'Edit Published Result' : 'New Official Result'}
@@ -900,24 +908,28 @@ export const AdminScoreModal: React.FC<AdminScoreModalProps> = ({
               </button>
             </div>
 
-            {/* Zero-AI Upload / Paste Stats Panel */}
+            {/* Upload / Paste Stats Panel */}
             {status === 'FT' && (
               <div
                 onDragOver={(e) => {
                   e.preventDefault();
-                  setStatsDragging(true);
+                  if (!statsDragging) setStatsDragging(true);
                 }}
-                onDragLeave={() => setStatsDragging(false)}
+                onDragLeave={(e) => {
+                  if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                    setStatsDragging(false);
+                  }
+                }}
                 onDrop={(e) => {
                   e.preventDefault();
                   setStatsDragging(false);
                   const dropped = e.dataTransfer.files?.[0];
                   if (dropped) handleStatsImageFile(dropped);
                 }}
-                className={`p-3 rounded-lg border border-dashed transition-colors space-y-2.5 ${
+                className={`p-3 sm:p-3.5 rounded-lg border space-y-3 min-w-0 w-full overflow-hidden ${
                   statsDragging
-                    ? 'border-orange-500 bg-orange-500/10'
-                    : 'border-borderBase bg-inputBg/50'
+                    ? 'border-dashed border-orange-500 bg-orange-500/10'
+                    : 'border-borderBase bg-inputBg/60'
                 }`}
               >
                 <input
@@ -928,73 +940,93 @@ export const AdminScoreModal: React.FC<AdminScoreModalProps> = ({
                   onChange={(e) => handleStatsImageFile(e.target.files?.[0])}
                 />
 
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <ImageIcon size={14} className="text-orange-500 shrink-0" />
-                    <span className="text-xs font-bold text-textMain">Upload Stats (No AI)</span>
-                    <div className="inline-flex rounded-md border border-borderBase overflow-hidden text-[10px] font-bold">
-                      <button
-                        type="button"
-                        onClick={() => setStatsMode('HT')}
-                        className={`px-2 py-0.5 transition-colors ${
-                          statsMode === 'HT'
-                            ? 'bg-orange-500 text-white'
-                            : 'bg-surface text-textMuted hover:text-textMain'
-                        }`}
-                      >
-                        Half Time
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setStatsMode('FT')}
-                        className={`px-2 py-0.5 transition-colors ${
-                          statsMode === 'FT'
-                            ? 'bg-orange-500 text-white'
-                            : 'bg-surface text-textMuted hover:text-textMain'
-                        }`}
-                      >
-                        Full Time
-                      </button>
-                    </div>
+                {/* Row 1: Title + HT/FT segmented toggle (stacks cleanly on narrow screens) */}
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 min-w-0">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <ImageIcon size={15} className="text-orange-500 shrink-0" />
+                    <span className="text-xs font-bold uppercase tracking-wider text-textMain">
+                      Upload Stats
+                    </span>
                   </div>
-
-                  <div className="flex items-center gap-2">
+                  <div className="grid grid-cols-2 sm:inline-flex w-full sm:w-auto shrink-0 rounded-md border border-borderBase bg-surface p-0.5 gap-0.5">
                     <button
                       type="button"
-                      disabled={statsBusy}
-                      onClick={() => statsFileRef.current?.click()}
-                      className="px-2.5 py-1 rounded-md bg-surface border border-borderBase hover:border-orange-500/50 text-textMain text-[11px] font-semibold inline-flex items-center gap-1.5 transition-colors disabled:opacity-50"
+                      onClick={() => setStatsMode('HT')}
+                      className={`px-3 py-1 rounded text-[11px] font-bold text-center whitespace-nowrap ${
+                        statsMode === 'HT'
+                          ? 'bg-orange-500 text-white'
+                          : 'text-textMuted hover:text-textMain'
+                      }`}
                     >
-                      <Upload size={12} />
-                      Upload Screenshot
+                      Half Time
                     </button>
                     <button
                       type="button"
-                      disabled={statsBusy}
-                      onClick={() => setShowStatsPaste((v) => !v)}
-                      className="px-2.5 py-1 rounded-md bg-surface border border-borderBase hover:border-orange-500/50 text-textMuted hover:text-textMain text-[11px] font-semibold inline-flex items-center gap-1.5 transition-colors disabled:opacity-50"
+                      onClick={() => setStatsMode('FT')}
+                      className={`px-3 py-1 rounded text-[11px] font-bold text-center whitespace-nowrap ${
+                        statsMode === 'FT'
+                          ? 'bg-orange-500 text-white'
+                          : 'text-textMuted hover:text-textMain'
+                      }`}
                     >
-                      <FileText size={12} />
-                      Paste Text
+                      Full Time
                     </button>
                   </div>
                 </div>
 
-                <p className="text-[11px] text-textMuted">
-                  Drop or <span className="font-mono text-textMain">Ctrl+V</span> a Team Stats screenshot (works with dark-mode Google stats) to fill corners, yellow cards, and red cards automatically in your browser.
+                {/* Row 2: Action buttons (stacked full-width on narrow screens, side-by-side on sm+) */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 min-w-0">
+                  <button
+                    type="button"
+                    disabled={statsBusy}
+                    onClick={() => statsFileRef.current?.click()}
+                    className="w-full min-w-0 overflow-hidden justify-center px-3 py-2 rounded-md bg-surface border border-borderBase hover:border-orange-500/60 text-textMain text-xs font-semibold inline-flex items-center gap-2 disabled:opacity-50"
+                  >
+                    <Upload size={14} className="shrink-0 text-orange-500" />
+                    <span className="truncate">Upload Screenshot</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={statsBusy}
+                    onClick={() => setShowStatsPaste((v) => !v)}
+                    className={`w-full min-w-0 overflow-hidden justify-center px-3 py-2 rounded-md border text-xs font-semibold inline-flex items-center gap-2 disabled:opacity-50 ${
+                      showStatsPaste
+                        ? 'bg-orange-500/10 border-orange-500/50 text-orange-500'
+                        : 'bg-surface border-borderBase hover:border-orange-500/60 text-textMuted hover:text-textMain'
+                    }`}
+                  >
+                    <FileText size={14} className="shrink-0" />
+                    <span className="truncate">Paste Text</span>
+                  </button>
+                </div>
+
+                <p className="text-[11px] text-textMuted leading-relaxed">
+                  Drop, upload, or press <span className="font-mono text-textMain bg-surface border border-borderBase rounded px-1 py-0.5 text-[10px]">Ctrl+V</span> with a Team Stats screenshot to auto-fill corners, yellow cards, and red cards.
                 </p>
 
                 {statsBusy && (
                   <div className="space-y-1">
                     <div className="flex items-center justify-between text-[11px] text-textMuted">
-                      <span>{statsStatusText || 'Reading screenshot...'}</span>
-                      <span className="font-mono">{statsProgress}%</span>
+                      <span className="truncate">{statsStatusText || 'Reading screenshot...'}</span>
+                      <span className="font-mono tabular-nums shrink-0 ml-2">{statsProgress}%</span>
                     </div>
                     <progress
                       value={statsProgress}
                       max={100}
-                      className="w-full h-1.5 rounded-full overflow-hidden accent-orange-500 bg-surface"
+                      className="w-full h-1.5 rounded-full overflow-hidden accent-orange-500 bg-surface block"
                     />
+                  </div>
+                )}
+
+                {statsNotice && !statsBusy && (
+                  <div
+                    className={`px-2.5 py-1.5 rounded-md border text-[11px] font-medium ${
+                      statsNotice.type === 'ok'
+                        ? 'bg-success/10 border-success/30 text-success'
+                        : 'bg-danger/10 border-danger/30 text-danger'
+                    }`}
+                  >
+                    {statsNotice.text}
                   </div>
                 )}
 
@@ -1005,7 +1037,7 @@ export const AdminScoreModal: React.FC<AdminScoreModalProps> = ({
                       value={statsPasteText}
                       onChange={(e) => setStatsPasteText(e.target.value)}
                       placeholder={'Paste copied stats rows, e.g.\n2 Yellow cards 2\n1 Red cards 0\n9 Corners 5'}
-                      className="w-full bg-surface border border-borderBase rounded-md px-2.5 py-1.5 text-xs font-mono text-textMain focus:outline-none focus:border-orange-500"
+                      className="w-full bg-surface border border-borderBase rounded-md px-2.5 py-1.5 text-xs font-mono text-textMain focus:outline-none focus:border-orange-500 resize-none"
                     />
                     <div className="flex justify-end gap-2">
                       <button
@@ -1030,33 +1062,33 @@ export const AdminScoreModal: React.FC<AdminScoreModalProps> = ({
                 )}
 
                 {parsedStats && (
-                  <div className="p-3 rounded-lg bg-surface border border-orange-500/30 space-y-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-orange-500">
+                  <div className="p-3 rounded-lg bg-surface border border-orange-500/30 space-y-2.5 min-w-0 overflow-hidden">
+                    <div className="flex items-center justify-between gap-2 min-w-0">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-orange-500 truncate">
                         Review Detected Stats ({statsMode === 'HT' ? 'Half Time' : 'Full Time'})
                       </span>
                       <button
                         type="button"
                         onClick={() => setParsedStats(null)}
-                        className="text-[11px] text-textMuted hover:text-textMain"
+                        className="text-[11px] text-textMuted hover:text-textMain shrink-0"
                       >
                         Dismiss
                       </button>
                     </div>
 
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-                      <div className="space-y-1">
-                        <label className="text-[10px] font-bold uppercase text-textMuted">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs min-w-0">
+                      <div className="space-y-1 min-w-0">
+                        <label className="text-[10px] font-bold uppercase text-textMuted block truncate">
                           {statsMode === 'HT' ? 'HT Score H / A' : 'FT Score H / A'}
                         </label>
-                        <div className="flex gap-1">
+                        <div className="flex gap-1 min-w-0">
                           <input
                             type="number"
                             min={0}
                             placeholder="—"
                             value={parsedStats.homeGoals}
                             onChange={(e) => setParsedStats({ ...parsedStats, homeGoals: e.target.value })}
-                            className="w-full bg-inputBg border border-borderBase rounded px-2 py-1 text-center font-mono text-textMain"
+                            className="w-full min-w-0 bg-inputBg border border-borderBase rounded px-2 py-1 text-center font-mono text-textMain"
                           />
                           <input
                             type="number"
@@ -1064,20 +1096,20 @@ export const AdminScoreModal: React.FC<AdminScoreModalProps> = ({
                             placeholder="—"
                             value={parsedStats.awayGoals}
                             onChange={(e) => setParsedStats({ ...parsedStats, awayGoals: e.target.value })}
-                            className="w-full bg-inputBg border border-borderBase rounded px-2 py-1 text-center font-mono text-textMain"
+                            className="w-full min-w-0 bg-inputBg border border-borderBase rounded px-2 py-1 text-center font-mono text-textMain"
                           />
                         </div>
                       </div>
-                      <div className="space-y-1">
-                        <label className="text-[10px] font-bold uppercase text-textMuted">Corners H / A</label>
-                        <div className="flex gap-1">
+                      <div className="space-y-1 min-w-0">
+                        <label className="text-[10px] font-bold uppercase text-textMuted block truncate">Corners H / A</label>
+                        <div className="flex gap-1 min-w-0">
                           <input
                             type="number"
                             min={0}
                             placeholder="—"
                             value={parsedStats.homeCorners}
                             onChange={(e) => setParsedStats({ ...parsedStats, homeCorners: e.target.value })}
-                            className="w-full bg-inputBg border border-borderBase rounded px-2 py-1 text-center font-mono text-textMain"
+                            className="w-full min-w-0 bg-inputBg border border-borderBase rounded px-2 py-1 text-center font-mono text-textMain"
                           />
                           <input
                             type="number"
@@ -1085,20 +1117,20 @@ export const AdminScoreModal: React.FC<AdminScoreModalProps> = ({
                             placeholder="—"
                             value={parsedStats.awayCorners}
                             onChange={(e) => setParsedStats({ ...parsedStats, awayCorners: e.target.value })}
-                            className="w-full bg-inputBg border border-borderBase rounded px-2 py-1 text-center font-mono text-textMain"
+                            className="w-full min-w-0 bg-inputBg border border-borderBase rounded px-2 py-1 text-center font-mono text-textMain"
                           />
                         </div>
                       </div>
-                      <div className="space-y-1">
-                        <label className="text-[10px] font-bold uppercase text-textMuted">Yellow H / A</label>
-                        <div className="flex gap-1">
+                      <div className="space-y-1 min-w-0">
+                        <label className="text-[10px] font-bold uppercase text-textMuted block truncate">Yellow H / A</label>
+                        <div className="flex gap-1 min-w-0">
                           <input
                             type="number"
                             min={0}
                             placeholder="—"
                             value={parsedStats.homeYellow}
                             onChange={(e) => setParsedStats({ ...parsedStats, homeYellow: e.target.value })}
-                            className="w-full bg-inputBg border border-borderBase rounded px-2 py-1 text-center font-mono text-textMain"
+                            className="w-full min-w-0 bg-inputBg border border-borderBase rounded px-2 py-1 text-center font-mono text-textMain"
                           />
                           <input
                             type="number"
@@ -1106,20 +1138,20 @@ export const AdminScoreModal: React.FC<AdminScoreModalProps> = ({
                             placeholder="—"
                             value={parsedStats.awayYellow}
                             onChange={(e) => setParsedStats({ ...parsedStats, awayYellow: e.target.value })}
-                            className="w-full bg-inputBg border border-borderBase rounded px-2 py-1 text-center font-mono text-textMain"
+                            className="w-full min-w-0 bg-inputBg border border-borderBase rounded px-2 py-1 text-center font-mono text-textMain"
                           />
                         </div>
                       </div>
-                      <div className="space-y-1">
-                        <label className="text-[10px] font-bold uppercase text-textMuted">Red H / A</label>
-                        <div className="flex gap-1">
+                      <div className="space-y-1 min-w-0">
+                        <label className="text-[10px] font-bold uppercase text-textMuted block truncate">Red H / A</label>
+                        <div className="flex gap-1 min-w-0">
                           <input
                             type="number"
                             min={0}
                             placeholder="—"
                             value={parsedStats.homeRed}
                             onChange={(e) => setParsedStats({ ...parsedStats, homeRed: e.target.value })}
-                            className="w-full bg-inputBg border border-borderBase rounded px-2 py-1 text-center font-mono text-textMain"
+                            className="w-full min-w-0 bg-inputBg border border-borderBase rounded px-2 py-1 text-center font-mono text-textMain"
                           />
                           <input
                             type="number"
@@ -1127,20 +1159,20 @@ export const AdminScoreModal: React.FC<AdminScoreModalProps> = ({
                             placeholder="—"
                             value={parsedStats.awayRed}
                             onChange={(e) => setParsedStats({ ...parsedStats, awayRed: e.target.value })}
-                            className="w-full bg-inputBg border border-borderBase rounded px-2 py-1 text-center font-mono text-textMain"
+                            className="w-full min-w-0 bg-inputBg border border-borderBase rounded px-2 py-1 text-center font-mono text-textMain"
                           />
                         </div>
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                      <div className="flex flex-col gap-1">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-1">
+                      <div className="flex flex-col gap-1 min-w-0">
                         <label className="inline-flex items-center gap-1.5 text-[11px] text-textMuted cursor-pointer">
                           <input
                             type="checkbox"
                             checked={includeRedInCards}
                             onChange={(e) => setIncludeRedInCards(e.target.checked)}
-                            className="rounded border-borderBase"
+                            className="rounded border-borderBase shrink-0"
                           />
                           <span>Count red cards in total cards</span>
                         </label>
@@ -1150,7 +1182,7 @@ export const AdminScoreModal: React.FC<AdminScoreModalProps> = ({
                               type="checkbox"
                               checked={applyHtCardsCorners}
                               onChange={(e) => setApplyHtCardsCorners(e.target.checked)}
-                              className="rounded border-borderBase"
+                              className="rounded border-borderBase shrink-0"
                             />
                             <span>Also update official Cards &amp; Corners now</span>
                           </label>
@@ -1160,7 +1192,7 @@ export const AdminScoreModal: React.FC<AdminScoreModalProps> = ({
                       <button
                         type="button"
                         onClick={applyParsedStatsToForm}
-                        className="px-3.5 py-1.5 rounded-md bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold"
+                        className="w-full sm:w-auto px-3.5 py-1.5 rounded-md bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold shrink-0"
                       >
                         Apply to Form
                       </button>
