@@ -12,7 +12,7 @@ import {
   applyMatchResultsToVersusBets,
 } from './services/matchGrader';
 import {
-  computeScoreFetchRange,
+  computeScoreFetchRanges,
   fetchOfficialScoresFromApi,
   markAutoScoreCheckDone,
   matchApiResultsToFixtures,
@@ -499,7 +499,9 @@ const App: React.FC = () => {
       setSlips([savedSlip, ...slips]);
     }
     if (user) {
-      saveSoloSlipToCloud(user.uid, savedSlip, Boolean(existing)).catch(() => {});
+      saveSoloSlipToCloud(user.uid, savedSlip, Boolean(existing)).catch((err: any) => {
+        showToast(err?.message || 'Saved locally, but could not sync slip to cloud.');
+      });
     }
     setEditingSlip(null);
     if (savedSlip.status === SlipStatus.PENDING) {
@@ -512,7 +514,9 @@ const App: React.FC = () => {
   const handleUpdateSlip = (updatedSlip: Slip) => {
     setSlips(slips.map(s => s.id === updatedSlip.id ? updatedSlip : s));
     if (user) {
-      saveSoloSlipToCloud(user.uid, updatedSlip, true).catch(() => {});
+      saveSoloSlipToCloud(user.uid, updatedSlip, true).catch((err: any) => {
+        showToast(err?.message || 'Updated locally, but could not sync slip to cloud.');
+      });
     }
   };
 
@@ -924,6 +928,7 @@ const App: React.FC = () => {
       return;
     }
     setIsSyncingResults(true);
+    autoGradingBusyRef.current = true;
     try {
       const results = await fetchPublishedMatchResults();
       setMatchResults(results);
@@ -936,6 +941,7 @@ const App: React.FC = () => {
     } catch (err: any) {
       showToast(err?.message || 'Could not sync official results.');
     } finally {
+      autoGradingBusyRef.current = false;
       setIsSyncingResults(false);
     }
   };
@@ -959,15 +965,31 @@ const App: React.FC = () => {
         return;
       }
 
-      const range = computeScoreFetchRange(pendingFixtures.map(f => f.date));
-      const apiRes = await fetchOfficialScoresFromApi({ mode: 'results', ...range });
+      const ranges = computeScoreFetchRanges(pendingFixtures.map(f => f.date), 3);
+      const fetchedById = new Map<string, any>();
+      for (const range of ranges) {
+        const apiRes = await fetchOfficialScoresFromApi({
+          mode: 'results',
+          ...range,
+          refresh: !silent,
+        });
+        apiRes.matches.forEach(m => {
+          if (m?.id && !fetchedById.has(m.id)) {
+            fetchedById.set(m.id, m);
+          }
+        });
+      }
+      const allFetched = Array.from(fetchedById.values());
       markAutoScoreCheckDone();
-      const matched = matchApiResultsToFixtures(apiRes.matches, pendingFixtures);
+      const matched = matchApiResultsToFixtures(allFetched, pendingFixtures);
 
       if (matched.length === 0) {
         if (!silent) {
+          const spanLabel = ranges.length === 1
+            ? `${ranges[0].dateFrom} to ${ranges[0].dateTo}`
+            : `${ranges[ranges.length - 1].dateFrom} to ${ranges[0].dateTo}`;
           showToast(
-            `Checked ${apiRes.count} finished game${apiRes.count === 1 ? '' : 's'} (${range.dateFrom} to ${range.dateTo}) — no pending matches finished yet. Use Scores as backup for smaller leagues.`
+            `Checked ${allFetched.length} finished game${allFetched.length === 1 ? '' : 's'} (${spanLabel}) — no pending matches finished yet. Use Scores as backup for smaller leagues.`
           );
         }
         return;
@@ -1009,21 +1031,32 @@ const App: React.FC = () => {
 
       // If signed in as admin, publish newly fetched scores to Firebase for everyone
       if (isAdmin && user) {
-        for (const m of matched) {
-          const existsAlready = matchResults.some(r => r.id === m.id);
+        for (const r of readyResults) {
+          const existing = matchResults.find(item => item.id === r.id);
+          const mergedForPublish = mergeWithExisting(r, existing);
           try {
-            await publishMatchResult({ ...m, fixtureId: m.fixtureId || m.id, published: true }, user.uid, existsAlready);
+            await publishMatchResult(
+              { ...mergedForPublish, fixtureId: mergedForPublish.fixtureId || mergedForPublish.id, published: true },
+              user.uid,
+              Boolean(existing)
+            );
           } catch (err: any) {
-            console.error('Failed to publish auto-fetched score:', m.matchName, err);
+            console.error('Failed to publish auto-fetched score:', r.matchName, err);
             if (!silent) {
-              showToast(`Could not publish ${m.matchName} to everyone.`);
+              showToast(`Could not publish ${r.matchName} to everyone.`);
             }
           }
         }
         setMatchResults(mergedList);
       }
 
-      const counts = await applyResultsList(mergedList);
+      autoGradingBusyRef.current = true;
+      let counts;
+      try {
+        counts = await applyResultsList(mergedList);
+      } finally {
+        autoGradingBusyRef.current = false;
+      }
       if (counts.soloGraded === 0 && counts.versusGraded === 0) {
         if (!silent) {
           showToast(
@@ -1036,17 +1069,19 @@ const App: React.FC = () => {
         );
       }
     } catch (err: any) {
-      if (!silent) {
-        showToast(err?.message || 'Auto-Fetch failed. Try Admin Score Entry as backup.');
+      const msg = err?.message || 'Auto-Fetch failed. Try Admin Score Entry as backup.';
+      if (!silent || msg.includes('FOOTBALL_DATA_API_KEY')) {
+        showToast(msg);
       }
     } finally {
       if (!silent) setIsSyncingResults(false);
     }
   };
 
-  // Quietly auto-check due pending fixtures once every 15 minutes when live on Netlify
+  // Quietly auto-check due pending fixtures once every 15 minutes once auth has hydrated
   const autoCheckTriggeredRef = React.useRef(false);
   useEffect(() => {
+    if (!authReady) return;
     if (autoCheckTriggeredRef.current) return;
     if (!shouldRunAutoScoreCheck()) return;
 
@@ -1065,7 +1100,7 @@ const App: React.FC = () => {
     }, 2500);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [slips.length, effectiveVersusBets.length, isAdmin, user?.uid]);
+  }, [authReady, slips.length, effectiveVersusBets.length, isAdmin, user?.uid]);
 
   const handleAdminPublishResult = async (
     result: Omit<MatchResult, 'enteredBy' | 'updatedAtMs'>,
@@ -1522,7 +1557,7 @@ const App: React.FC = () => {
                 <div className="flex flex-wrap justify-between items-center gap-2 mb-6">
                   <h2 className="text-xl font-bold text-textMain">Active Slips</h2>
                   <div className="flex flex-wrap items-center gap-2">
-                    {slips.some(s => s.status === SlipStatus.PENDING) && (
+                    {slips.some(s => s.legs.some(l => l.status === LegStatus.PENDING)) && (
                       <button
                         type="button"
                         onClick={() => handleAutoFetchScores(false)}
@@ -1534,7 +1569,7 @@ const App: React.FC = () => {
                         {isSyncingResults ? "Fetching..." : "Auto-Fetch Scores"}
                       </button>
                     )}
-                    {user && slips.some(s => s.status === SlipStatus.PENDING) && (
+                    {user && slips.some(s => s.legs.some(l => l.status === LegStatus.PENDING)) && (
                       <button
                         type="button"
                         onClick={handleSyncOfficialResults}

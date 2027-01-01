@@ -25,7 +25,7 @@ import {
 } from '../services/matchGrader';
 import {
   ApiMatchDraft,
-  computeScoreFetchRange,
+  computeScoreFetchRanges,
   fetchOfficialScoresFromApi,
   matchApiResultsToFixtures,
 } from '../services/scoresApiService';
@@ -459,16 +459,33 @@ export const AdminScoreModal: React.FC<AdminScoreModalProps> = ({
     setFeedback(null);
     setFetchingApi(true);
     try {
-      const range = computeScoreFetchRange(pendingFixtures.map((f) => f.date));
-      const response = await fetchOfficialScoresFromApi(range);
-      setApiFetchedCount(response.count);
-      const matched = matchApiResultsToFixtures(response.matches, pendingFixtures);
+      const ranges = computeScoreFetchRanges(pendingFixtures.map((f) => f.date), 3);
+      const fetchedById = new Map<string, ApiMatchDraft>();
+      for (const range of ranges) {
+        const response = await fetchOfficialScoresFromApi({
+          mode: 'results',
+          ...range,
+          refresh: true,
+        });
+        response.matches.forEach((m) => {
+          if (m?.id && !fetchedById.has(m.id)) {
+            fetchedById.set(m.id, m);
+          }
+        });
+      }
+      const allMatches = Array.from(fetchedById.values());
+      setApiFetchedCount(allMatches.length);
+      const matched = matchApiResultsToFixtures(allMatches, pendingFixtures);
       setApiMatched(matched);
+      const spanLabel =
+        ranges.length === 1
+          ? `${ranges[0].dateFrom} to ${ranges[0].dateTo}`
+          : `${ranges[ranges.length - 1].dateFrom} to ${ranges[0].dateTo}`;
       if (pendingFixtures.length === 0) {
-        setFeedback(`Fetched ${response.count} finished match${response.count === 1 ? '' : 'es'} (${range.dateFrom} to ${range.dateTo}). No pending fixtures to match yet.`);
+        setFeedback(`Fetched ${allMatches.length} finished match${allMatches.length === 1 ? '' : 'es'} (${spanLabel}). No pending fixtures to match yet.`);
       } else if (matched.length === 0) {
         setFeedback(
-          `Checked ${response.count} finished match${response.count === 1 ? '' : 'es'} (${range.dateFrom} to ${range.dateTo}) — none matched your pending fixtures yet. Games may still be live, or enter manually below.`
+          `Checked ${allMatches.length} finished match${allMatches.length === 1 ? '' : 'es'} (${spanLabel}) — none matched your pending fixtures yet. Games may still be live, or enter manually below.`
         );
       } else {
         setFeedback(

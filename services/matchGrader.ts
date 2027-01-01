@@ -56,8 +56,10 @@ const TEAM_ALIASES: Record<string, string> = {
   leverkusen: 'bayerleverkusen',
   bayer04leverkusen: 'bayerleverkusen',
   nottmforest: 'nottinghamforest',
+  nottingham: 'nottinghamforest',
   forest: 'nottinghamforest',
   brightonhovealbion: 'brighton',
+  brightonhove: 'brighton',
   westhamunited: 'westham',
   newcastleunited: 'newcastle',
   sheffieldutd: 'sheffieldunited',
@@ -70,12 +72,22 @@ const TEAM_ALIASES: Record<string, string> = {
   sslazio: 'lazio',
   sscnapoli: 'napoli',
   rbleipzig: 'leipzig',
+  juve: 'juventus',
   ol: 'lyon',
   olympiquelyonnais: 'lyon',
   om: 'marseille',
   olympiquedemarseille: 'marseille',
+  athletic: 'athleticbilbao',
   athleticclub: 'athleticbilbao',
   realbetisbalompie: 'realbetis',
+  betis: 'realbetis',
+  sociedad: 'realsociedad',
+  celta: 'celtavigo',
+  bremen: 'werderbremen',
+  frankfurt: 'eintrachtfrankfurt',
+  mainz: 'mainz05',
+  monchengladbach: 'borussiamonchengladbach',
+  manchesterutd: 'manchesterunited',
 };
 
 const stripAccents = (value: string): string =>
@@ -97,7 +109,7 @@ const normalizeSimple = (name: string): string =>
   stripAccents(name).toLowerCase().replace(/[^a-z0-9]/g, '').trim();
 
 export const parseFixtureName = (matchName: string): { home: string; away: string } => {
-  const parts = matchName.split(/\s+vs\.?\s+|\s+v\s+|\s+-\s+|\s+–\s+/i);
+  const parts = matchName.split(/\s+(?:vs\.?|v\.?|-|–|—)\s+/i);
   return {
     home: (parts[0] || '').trim(),
     away: (parts[1] || '').trim(),
@@ -172,16 +184,31 @@ const extractNumber = (text: string): number | null => {
   return m ? parseFloat(m[0]) : null;
 };
 
+const extractSelectionTeam = (sel: string): string =>
+  sel
+    .split(/\s+(?:by|over|under|win|to\s+win|or\s+draw|&|and|-)(?:\s+|$)|\s*\(/i)[0]
+    .trim();
+
 const isHomeSelection = (sel: string, homeTeam: string): boolean => {
   const s = sel.trim().toLowerCase();
+  if (s === 'home' || s === '1' || s.startsWith('home ') || s.startsWith('home-') || s.startsWith('home(')) {
+    return true;
+  }
   const h = normalizeSimple(homeTeam);
-  return s === 'home' || s === '1' || s.startsWith('home ') || s.startsWith('home-') || s.startsWith('home(') || (h.length >= 3 && normalizeSimple(sel).startsWith(h));
+  if (h.length >= 3 && normalizeSimple(sel).startsWith(h)) return true;
+  const selTeam = extractSelectionTeam(sel);
+  return Boolean(selTeam && teamsMatch(selTeam, homeTeam));
 };
 
 const isAwaySelection = (sel: string, awayTeam: string): boolean => {
   const s = sel.trim().toLowerCase();
+  if (s === 'away' || s === '2' || s.startsWith('away ') || s.startsWith('away-') || s.startsWith('away(')) {
+    return true;
+  }
   const a = normalizeSimple(awayTeam);
-  return s === 'away' || s === '2' || s.startsWith('away ') || s.startsWith('away-') || s.startsWith('away(') || (a.length >= 3 && normalizeSimple(sel).startsWith(a));
+  if (a.length >= 3 && normalizeSimple(sel).startsWith(a)) return true;
+  const selTeam = extractSelectionTeam(sel);
+  return Boolean(selTeam && teamsMatch(selTeam, awayTeam));
 };
 
 const isDrawSelection = (sel: string): boolean => {

@@ -59,38 +59,69 @@ export const AUTO_CHECK_COOLDOWN_MS = 15 * 60 * 1000; // 15 minutes
 const toIsoDate = (ms: number): string => new Date(ms).toISOString().split('T')[0];
 
 /**
- * Compute a compact date range (max 10 days per football-data.org API rules)
+ * Compute a compact date range (max 10 inclusive calendar days per football-data.org API rules)
  * covering pending fixtures, falling back to the last 5 days.
  */
 export function computeScoreFetchRange(fixtureDates: string[]): {
   dateFrom: string;
   dateTo: string;
 } {
-  const nowMs = Date.now();
-  const validMs = fixtureDates
-    .filter((d) => DATE_RE.test(d))
-    .map((d) => Date.parse(`${d}T00:00:00Z`))
-    .filter((t) => !Number.isNaN(t) && t <= nowMs + 86400 * 1000);
-
-  if (validMs.length === 0) {
-    return {
-      dateFrom: toIsoDate(nowMs - 5 * 86400 * 1000),
-      dateTo: toIsoDate(nowMs),
-    };
-  }
-
-  const maxSpanMs = 10 * 86400 * 1000;
-  const maxDateMs = Math.min(Math.max(...validMs) + 86400 * 1000, nowMs + 86400 * 1000);
-  const minDateMs = Math.max(Math.min(...validMs) - 86400 * 1000, maxDateMs - maxSpanMs);
-
-  return {
-    dateFrom: toIsoDate(minDateMs),
-    dateTo: toIsoDate(maxDateMs),
-  };
+  return computeScoreFetchRanges(fixtureDates)[0];
 }
 
 /**
- * Calls the server-side Cloudflare Pages Function (/api/fetch-scores) so the
+ * Compute up to 3 compact 10-day inclusive windows covering all due pending fixtures
+ * (newest window first) so older unsettled matches don't get cut off.
+ */
+export function computeScoreFetchRanges(
+  fixtureDates: string[],
+  maxWindows = 3
+): Array<{ dateFrom: string; dateTo: string }> {
+  const nowMs = Date.now();
+  const maxAllowedMs = nowMs + 86400 * 1000;
+  const validMs = fixtureDates
+    .filter((d) => DATE_RE.test(d))
+    .map((d) => Date.parse(`${d}T00:00:00Z`))
+    .filter((t) => !Number.isNaN(t) && t <= maxAllowedMs)
+    .sort((a, b) => b - a);
+
+  if (validMs.length === 0) {
+    return [
+      {
+        dateFrom: toIsoDate(nowMs - 5 * 86400 * 1000),
+        dateTo: toIsoDate(nowMs),
+      },
+    ];
+  }
+
+  const maxSpanMs = 9 * 86400 * 1000; // 10 calendar days inclusive
+  const ranges: Array<{ dateFrom: string; dateTo: string }> = [];
+
+  for (const t of validMs) {
+    const last = ranges[ranges.length - 1];
+    if (last) {
+      const lastFromMs = Date.parse(`${last.dateFrom}T00:00:00Z`);
+      const lastToMs = Date.parse(`${last.dateTo}T00:00:00Z`);
+      if (t >= lastFromMs && t <= lastToMs) continue;
+      if (lastToMs - (t - 86400 * 1000) <= maxSpanMs) {
+        last.dateFrom = toIsoDate(t - 86400 * 1000);
+        continue;
+      }
+    }
+    if (ranges.length >= maxWindows) break;
+    const toMs = Math.min(t + 86400 * 1000, maxAllowedMs);
+    const fromMs = Math.max(t - 86400 * 1000, toMs - maxSpanMs);
+    ranges.push({
+      dateFrom: toIsoDate(fromMs),
+      dateTo: toIsoDate(toMs),
+    });
+  }
+
+  return ranges;
+}
+
+/**
+ * Calls the server-side Cloudflare Worker route (/api/fetch-scores) so the
  * FOOTBALL_DATA_API_KEY stays private and never hits the browser bundle.
  */
 export async function fetchOfficialScoresFromApi(params?: {
@@ -98,6 +129,7 @@ export async function fetchOfficialScoresFromApi(params?: {
   dateFrom?: string;
   dateTo?: string;
   competitions?: string;
+  refresh?: boolean;
 }): Promise<FetchScoresResponse> {
   const qs = new URLSearchParams();
   if (params?.mode) {
@@ -112,6 +144,9 @@ export async function fetchOfficialScoresFromApi(params?: {
   if (params?.competitions) {
     qs.set('competitions', params.competitions);
   }
+  if (params?.refresh) {
+    qs.set('refresh', '1');
+  }
   const suffix = qs.toString() ? `?${qs.toString()}` : '';
 
   const endpoints = [`/api/fetch-scores${suffix}`];
@@ -122,10 +157,10 @@ export async function fetchOfficialScoresFromApi(params?: {
       const res = await fetch(url, { method: 'GET' });
       const contentType = res.headers.get('content-type') || '';
 
-      // If Vite SPA fallback returned index.html (e.g., local preview without Cloudflare Pages Functions)
+      // If Vite SPA fallback returned index.html (e.g., local preview without Worker API route)
       if (contentType.includes('text/html')) {
         lastError =
-          'Auto-Fetch runs through your Cloudflare Pages Function, so it only works on your live Cloudflare Pages site after setting FOOTBALL_DATA_API_KEY under Settings → Variables and Secrets. You can still use manual Admin Score Entry right here.';
+          'Auto-Fetch runs on your live Cloudflare site after setting FOOTBALL_DATA_API_KEY under Settings → Runtime variables and secrets. You can still use manual Admin Score Entry right here.';
         continue;
       }
 

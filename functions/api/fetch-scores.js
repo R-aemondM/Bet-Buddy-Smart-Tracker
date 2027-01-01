@@ -76,11 +76,11 @@ const normalizeRange = (rawFrom, rawTo, mode) => {
     return { dateFrom: defaultFrom, dateTo: defaultTo };
   }
 
-  // Ensure dateFrom <= dateTo and max 10-day span (football-data.org API limit)
+  // Ensure dateFrom <= dateTo and max 10 inclusive calendar days (9-day diff for football-data.org v4)
   if (fromMs > toMs) {
     return { dateFrom: dateTo, dateTo: dateFrom };
   }
-  const maxSpanMs = 10 * 86400 * 1000;
+  const maxSpanMs = 9 * 86400 * 1000;
   if (toMs - fromMs > maxSpanMs) {
     return { dateFrom: toIsoDate(new Date(toMs - maxSpanMs)), dateTo };
   }
@@ -135,7 +135,7 @@ const extractTeamsAndLeague = (m, fallbackDate) => {
 };
 
 const mapResultRecord = (m, fallbackDate) => {
-  if (!m || !['FINISHED', 'POSTPONED', 'CANCELLED'].includes(m.status)) return null;
+  if (!m || !['FINISHED', 'AWARDED', 'POSTPONED', 'CANCELLED'].includes(m.status)) return null;
   const isVoid = m.status === 'POSTPONED' || m.status === 'CANCELLED';
   const base = extractTeamsAndLeague(m, fallbackDate);
 
@@ -228,6 +228,7 @@ export async function onRequest(context) {
   );
   const rawComps = (reqUrl.searchParams.get('competitions') || '').toUpperCase();
   const competitions = rawComps && COMP_RE.test(rawComps) ? rawComps : '';
+  const bypassCache = reqUrl.searchParams.get('refresh') === '1';
 
   const cacheKeyUrl = new URL('/api/fetch-scores', reqUrl.origin);
   cacheKeyUrl.searchParams.set('mode', mode);
@@ -238,7 +239,7 @@ export async function onRequest(context) {
 
   // Use Cloudflare edge cache to protect football-data.org's 10 req/min free cap
   const edgeCache = typeof caches !== 'undefined' && caches.default ? caches.default : null;
-  if (edgeCache) {
+  if (edgeCache && !bypassCache) {
     try {
       const cached = await edgeCache.match(cacheKey);
       if (cached) return cached;
@@ -273,7 +274,7 @@ export async function onRequest(context) {
       return buildJsonResponse(res.status, {
         code: 'INVALID_API_KEY',
         error:
-          'Your FOOTBALL_DATA_API_KEY was rejected by football-data.org. Double-check the secret in Cloudflare Pages settings.',
+          'Your FOOTBALL_DATA_API_KEY was rejected by football-data.org. Double-check the secret in Cloudflare Worker settings.',
       });
     }
 

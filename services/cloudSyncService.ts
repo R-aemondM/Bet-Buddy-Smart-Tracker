@@ -146,15 +146,24 @@ const serializeSlip = (uid: string, slip: Slip, isCreate: boolean) => {
 export async function saveSoloSlipToCloud(uid: string, slip: Slip, isUpdate = false): Promise<void> {
   const safeId = sanitizeId(slip.id);
   const path = `users/${uid}/slips/${safeId}`;
+  const ref = doc(db, 'users', uid, 'slips', safeId);
   try {
     if (isUpdate) {
       const updatePayload = serializeSlip(uid, slip, false);
       delete updatePayload.id;
       delete updatePayload.ownerId;
       delete updatePayload.createdAtMs;
-      await updateDoc(doc(db, 'users', uid, 'slips', safeId), updatePayload);
+      try {
+        await updateDoc(ref, updatePayload);
+      } catch (updateErr: any) {
+        if (updateErr?.code === 'not-found') {
+          await setDoc(ref, serializeSlip(uid, slip, true));
+        } else {
+          throw updateErr;
+        }
+      }
     } else {
-      await setDoc(doc(db, 'users', uid, 'slips', safeId), serializeSlip(uid, slip, true));
+      await setDoc(ref, serializeSlip(uid, slip, true));
     }
   } catch (error) {
     handleFirestoreError(error, isUpdate ? OperationType.UPDATE : OperationType.CREATE, path);
@@ -530,11 +539,15 @@ export async function publishMatchResult(
   if (result.firstTeamToScore) payload.firstTeamToScore = result.firstTeamToScore;
   if (result.notes) payload.notes = sanitizeStr(result.notes, 300);
 
+  const ref = doc(db, 'matchResults', safeId);
+  let docExists = existsAlready;
   try {
-    if (existsAlready) {
-      await updateDoc(doc(db, 'matchResults', safeId), payload);
+    const existingSnap = await getDoc(ref);
+    docExists = existingSnap.exists();
+    if (docExists) {
+      await updateDoc(ref, payload);
     } else {
-      await setDoc(doc(db, 'matchResults', safeId), {
+      await setDoc(ref, {
         id: safeId,
         enteredBy: sanitizeId(adminUid),
         createdAt: serverTimestamp(),
@@ -543,7 +556,7 @@ export async function publishMatchResult(
     }
     return { ...result, id: safeId, enteredBy: adminUid, published: true, updatedAtMs: Date.now() };
   } catch (error) {
-    handleFirestoreError(error, existsAlready ? OperationType.UPDATE : OperationType.CREATE, path);
+    handleFirestoreError(error, docExists ? OperationType.UPDATE : OperationType.CREATE, path);
   }
 }
 
