@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ClipboardCheck,
   X,
@@ -11,6 +11,9 @@ import {
   Ban,
   CloudDownload,
   RefreshCw,
+  Upload,
+  FileText,
+  Image as ImageIcon,
 } from 'lucide-react';
 import { BetType, Slip, LegStatus, VersusBet } from '../types';
 import {
@@ -26,6 +29,11 @@ import {
   fetchOfficialScoresFromApi,
   matchApiResultsToFixtures,
 } from '../services/scoresApiService';
+import {
+  ParsedMatchStats,
+  extractStatsFromImage,
+  parseTeamStatsText,
+} from '../services/statsParser';
 
 interface AdminScoreModalProps {
   isOpen: boolean;
@@ -92,6 +100,100 @@ export const AdminScoreModal: React.FC<AdminScoreModalProps> = ({
   const [fetchingApi, setFetchingApi] = useState(false);
   const [apiMatched, setApiMatched] = useState<ApiMatchDraft[]>([]);
   const [apiFetchedCount, setApiFetchedCount] = useState<number | null>(null);
+
+  // Zero-AI Stats Upload / Paste Importer
+  const statsFileRef = useRef<HTMLInputElement | null>(null);
+  const [statsMode, setStatsMode] = useState<'FT' | 'HT'>('FT');
+  const [statsBusy, setStatsBusy] = useState(false);
+  const [statsProgress, setStatsProgress] = useState(0);
+  const [statsStatusText, setStatsStatusText] = useState('');
+  const [showStatsPaste, setShowStatsPaste] = useState(false);
+  const [statsPasteText, setStatsPasteText] = useState('');
+  const [statsDragging, setStatsDragging] = useState(false);
+  const [includeRedInCards, setIncludeRedInCards] = useState(true);
+  const [applyHtCardsCorners, setApplyHtCardsCorners] = useState(false);
+  const [parsedStats, setParsedStats] = useState<{
+    homeGoals: string;
+    awayGoals: string;
+    homeCorners: string;
+    awayCorners: string;
+    homeYellow: string;
+    awayYellow: string;
+    homeRed: string;
+    awayRed: string;
+    matchedLabels: string[];
+    rawText: string;
+  } | null>(null);
+
+  const loadParsedStatsIntoPreview = (parsed: ParsedMatchStats) => {
+    setParsedStats({
+      homeGoals: typeof parsed.homeGoals === 'number' ? String(parsed.homeGoals) : '',
+      awayGoals: typeof parsed.awayGoals === 'number' ? String(parsed.awayGoals) : '',
+      homeCorners: typeof parsed.homeCorners === 'number' ? String(parsed.homeCorners) : '',
+      awayCorners: typeof parsed.awayCorners === 'number' ? String(parsed.awayCorners) : '',
+      homeYellow: typeof parsed.homeYellowCards === 'number' ? String(parsed.homeYellowCards) : '',
+      awayYellow: typeof parsed.awayYellowCards === 'number' ? String(parsed.awayYellowCards) : '',
+      homeRed: typeof parsed.homeRedCards === 'number' ? String(parsed.homeRedCards) : '',
+      awayRed: typeof parsed.awayRedCards === 'number' ? String(parsed.awayRedCards) : '',
+      matchedLabels: parsed.matchedLabels,
+      rawText: parsed.rawText,
+    });
+    if (parsed.matchedLabels.length === 0) {
+      setError('Could not recognize standard stats rows (Corners, Yellow cards, Red cards). Check the raw text preview or enter manually.');
+    } else {
+      setError(null);
+      setFeedback(`Detected ${parsed.matchedLabels.join(', ')} locally (no AI). Review the preview and click "Apply to Form".`);
+    }
+  };
+
+  const handleStatsImageFile = async (file: File | Blob | null | undefined) => {
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setError('Please upload or paste an image screenshot (PNG, JPG, or WebP).');
+      return;
+    }
+    setError(null);
+    setFeedback(null);
+    setStatsBusy(true);
+    setStatsProgress(5);
+    setStatsStatusText('Preparing image...');
+    try {
+      const parsed = await extractStatsFromImage(file, (pct, msg) => {
+        setStatsProgress(pct);
+        setStatsStatusText(msg);
+      });
+      loadParsedStatsIntoPreview(parsed);
+    } catch (e: any) {
+      setError(e?.message || 'Could not read screenshot. Try pasting the stats text instead.');
+    } finally {
+      setStatsBusy(false);
+      setStatsProgress(0);
+      setStatsStatusText('');
+      if (statsFileRef.current) statsFileRef.current.value = '';
+    }
+  };
+
+  // Support Ctrl+V / Cmd+V screenshot paste while Admin Score Entry is open
+  useEffect(() => {
+    if (!isOpen) return;
+    const onPaste = (e: ClipboardEvent) => {
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      for (let i = 0; i < items.length; i++) {
+        if (items[i].type.startsWith('image/')) {
+          const blob = items[i].getAsFile();
+          if (blob) {
+            e.preventDefault();
+            handleStatsImageFile(blob);
+          }
+          break;
+        }
+      }
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen]);
 
   const pendingFixtures = useMemo<PendingFixtureSuggestion[]>(() => {
     const map = new Map<string, PendingFixtureSuggestion>();
@@ -182,6 +284,96 @@ export const AdminScoreModal: React.FC<AdminScoreModalProps> = ({
     setRedCard('UNSET');
     setFirstScorer('');
     setNotes('');
+    setParsedStats(null);
+    setStatsPasteText('');
+    setShowStatsPaste(false);
+  };
+
+  const handleParseStatsPaste = () => {
+    if (!statsPasteText.trim()) {
+      setError('Paste team stats text first (e.g. "2 Yellow cards 2").');
+      return;
+    }
+    const parsed = parseTeamStatsText(statsPasteText);
+    loadParsedStatsIntoPreview(parsed);
+  };
+
+  const applyParsedStatsToForm = () => {
+    if (!parsedStats) return;
+    const toOptInt = (v: string): number | null => {
+      const trimmed = v.trim();
+      if (trimmed === '') return null;
+      const n = parseInt(trimmed, 10);
+      return Number.isFinite(n) && n >= 0 ? n : null;
+    };
+
+    const gH = toOptInt(parsedStats.homeGoals);
+    const gA = toOptInt(parsedStats.awayGoals);
+    const cH = toOptInt(parsedStats.homeCorners);
+    const cA = toOptInt(parsedStats.awayCorners);
+    const yH = toOptInt(parsedStats.homeYellow);
+    const yA = toOptInt(parsedStats.awayYellow);
+    const rH = toOptInt(parsedStats.homeRed);
+    const rA = toOptInt(parsedStats.awayRed);
+
+    const applied: string[] = [];
+    const shouldWriteCardsCorners = statsMode === 'FT' || applyHtCardsCorners;
+
+    if (statsMode === 'HT') {
+      if (gH !== null || gA !== null) {
+        setHtHome(String(gH ?? 0));
+        setHtAway(String(gA ?? 0));
+        applied.push(`HT ${gH ?? 0}-${gA ?? 0}`);
+      }
+      const noteParts: string[] = [];
+      if (cH !== null || cA !== null) noteParts.push(`Corners ${cH ?? 0}-${cA ?? 0}`);
+      if (yH !== null || yA !== null) noteParts.push(`Yellow ${yH ?? 0}-${yA ?? 0}`);
+      if (rH !== null || rA !== null) noteParts.push(`Red ${rH ?? 0}-${rA ?? 0}`);
+      if (noteParts.length > 0) {
+        const htSummary = `HT stats: ${noteParts.join(', ')}`;
+        setNotes((prev) => {
+          const cleaned = prev.replace(/HT stats:[^|]+/i, '').trim();
+          return cleaned ? `${cleaned} | ${htSummary}` : htSummary;
+        });
+        if (!shouldWriteCardsCorners) applied.push('HT snapshot saved to notes');
+      }
+    } else if (gH !== null || gA !== null) {
+      setHomeGoals(String(gH ?? 0));
+      setAwayGoals(String(gA ?? 0));
+      applied.push(`FT ${gH ?? 0}-${gA ?? 0}`);
+    }
+
+    if (shouldWriteCardsCorners) {
+      if (cH !== null || cA !== null) {
+        setHomeCorners(String(cH ?? 0));
+        setAwayCorners(String(cA ?? 0));
+        applied.push(`Corners ${cH ?? 0}-${cA ?? 0}`);
+      }
+      if (yH !== null || yA !== null || (includeRedInCards && (rH !== null || rA !== null))) {
+        const totalHome = (yH ?? 0) + (includeRedInCards ? (rH ?? 0) : 0);
+        const totalAway = (yA ?? 0) + (includeRedInCards ? (rA ?? 0) : 0);
+        setHomeCards(String(totalHome));
+        setAwayCards(String(totalAway));
+        applied.push(`Cards ${totalHome}-${totalAway}`);
+      }
+      if (rH !== null || rA !== null) {
+        const hasRed = (rH ?? 0) + (rA ?? 0) > 0;
+        setRedCard(hasRed ? 'YES' : 'NO');
+        applied.push(hasRed ? 'Red card: Yes' : 'Red card: No');
+      }
+    }
+
+    setStatus('FT');
+    setShowAdvanced(true);
+    setParsedStats(null);
+    setStatsPasteText('');
+    setShowStatsPaste(false);
+    setError(null);
+    setFeedback(
+      applied.length > 0
+        ? `Applied ${applied.join(' · ')}. Double-check the fixture name & score, then click "${editingId ? 'Update & Re-Grade' : 'Publish & Grade All'}".`
+        : 'No stat values to apply.'
+    );
   };
 
   const fillFromFixture = (f: PendingFixtureSuggestion) => {
@@ -707,6 +899,276 @@ export const AdminScoreModal: React.FC<AdminScoreModalProps> = ({
                 {showAdvanced ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
               </button>
             </div>
+
+            {/* Zero-AI Upload / Paste Stats Panel */}
+            {status === 'FT' && (
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setStatsDragging(true);
+                }}
+                onDragLeave={() => setStatsDragging(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setStatsDragging(false);
+                  const dropped = e.dataTransfer.files?.[0];
+                  if (dropped) handleStatsImageFile(dropped);
+                }}
+                className={`p-3 rounded-lg border border-dashed transition-colors space-y-2.5 ${
+                  statsDragging
+                    ? 'border-orange-500 bg-orange-500/10'
+                    : 'border-borderBase bg-inputBg/50'
+                }`}
+              >
+                <input
+                  ref={statsFileRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => handleStatsImageFile(e.target.files?.[0])}
+                />
+
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <ImageIcon size={14} className="text-orange-500 shrink-0" />
+                    <span className="text-xs font-bold text-textMain">Upload Stats (No AI)</span>
+                    <div className="inline-flex rounded-md border border-borderBase overflow-hidden text-[10px] font-bold">
+                      <button
+                        type="button"
+                        onClick={() => setStatsMode('HT')}
+                        className={`px-2 py-0.5 transition-colors ${
+                          statsMode === 'HT'
+                            ? 'bg-orange-500 text-white'
+                            : 'bg-surface text-textMuted hover:text-textMain'
+                        }`}
+                      >
+                        Half Time
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setStatsMode('FT')}
+                        className={`px-2 py-0.5 transition-colors ${
+                          statsMode === 'FT'
+                            ? 'bg-orange-500 text-white'
+                            : 'bg-surface text-textMuted hover:text-textMain'
+                        }`}
+                      >
+                        Full Time
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={statsBusy}
+                      onClick={() => statsFileRef.current?.click()}
+                      className="px-2.5 py-1 rounded-md bg-surface border border-borderBase hover:border-orange-500/50 text-textMain text-[11px] font-semibold inline-flex items-center gap-1.5 transition-colors disabled:opacity-50"
+                    >
+                      <Upload size={12} />
+                      Upload Screenshot
+                    </button>
+                    <button
+                      type="button"
+                      disabled={statsBusy}
+                      onClick={() => setShowStatsPaste((v) => !v)}
+                      className="px-2.5 py-1 rounded-md bg-surface border border-borderBase hover:border-orange-500/50 text-textMuted hover:text-textMain text-[11px] font-semibold inline-flex items-center gap-1.5 transition-colors disabled:opacity-50"
+                    >
+                      <FileText size={12} />
+                      Paste Text
+                    </button>
+                  </div>
+                </div>
+
+                <p className="text-[11px] text-textMuted">
+                  Drop or <span className="font-mono text-textMain">Ctrl+V</span> a Team Stats screenshot (works with dark-mode Google stats) to fill corners, yellow cards, and red cards automatically in your browser.
+                </p>
+
+                {statsBusy && (
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[11px] text-textMuted">
+                      <span>{statsStatusText || 'Reading screenshot...'}</span>
+                      <span className="font-mono">{statsProgress}%</span>
+                    </div>
+                    <progress
+                      value={statsProgress}
+                      max={100}
+                      className="w-full h-1.5 rounded-full overflow-hidden accent-orange-500 bg-surface"
+                    />
+                  </div>
+                )}
+
+                {showStatsPaste && (
+                  <div className="space-y-2 pt-1">
+                    <textarea
+                      rows={4}
+                      value={statsPasteText}
+                      onChange={(e) => setStatsPasteText(e.target.value)}
+                      placeholder={'Paste copied stats rows, e.g.\n2 Yellow cards 2\n1 Red cards 0\n9 Corners 5'}
+                      className="w-full bg-surface border border-borderBase rounded-md px-2.5 py-1.5 text-xs font-mono text-textMain focus:outline-none focus:border-orange-500"
+                    />
+                    <div className="flex justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowStatsPaste(false);
+                          setStatsPasteText('');
+                        }}
+                        className="px-2.5 py-1 rounded text-[11px] text-textMuted hover:text-textMain"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleParseStatsPaste}
+                        className="px-3 py-1 rounded bg-orange-500 hover:bg-orange-600 text-white text-[11px] font-bold"
+                      >
+                        Read Stats
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {parsedStats && (
+                  <div className="p-3 rounded-lg bg-surface border border-orange-500/30 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-orange-500">
+                        Review Detected Stats ({statsMode === 'HT' ? 'Half Time' : 'Full Time'})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setParsedStats(null)}
+                        className="text-[11px] text-textMuted hover:text-textMain"
+                      >
+                        Dismiss
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                      <div className="space-y-1">
+                        <label className="text-[10px] font-bold uppercase text-textMuted">
+                          {statsMode === 'HT' ? 'HT Score H / A' : 'FT Score H / A'}
+                        </label>
+                        <div className="flex gap-1">
+                          <input
+                            type="number"
+                            min={0}
+                            placeholder="—"
+                            value={parsedStats.homeGoals}
+                            onChange={(e) => setParsedStats({ ...parsedStats, homeGoals: e.target.value })}
+                            className="w-full bg-inputBg border border-borderBase rounded px-2 py-1 text-center font-mono text-textMain"
+                          />
+                          <input
+                            type="number"
+                            min={0}
+                            placeholder="—"
+                            value={parsedStats.awayGoals}
+                            onChange={(e) => setParsedStats({ ...parsedStats, awayGoals: e.target.value })}
+                            className="w-full bg-inputBg border border-borderBase rounded px-2 py-1 text-center font-mono text-textMain"
+                          />
+                        </div>
+                      </div>
+                      <div className="space-y-1">
+                        <label className="text-[10px] font-bold uppercase text-textMuted">Corners H / A</label>
+                        <div className="flex gap-1">
+                          <input
+                            type="number"
+                            min={0}
+                            placeholder="—"
+                            value={parsedStats.homeCorners}
+                            onChange={(e) => setParsedStats({ ...parsedStats, homeCorners: e.target.value })}
+                            className="w-full bg-inputBg border border-borderBase rounded px-2 py-1 text-center font-mono text-textMain"
+                          />
+                          <input
+                            type="number"
+                            min={0}
+                            placeholder="—"
+                            value={parsedStats.awayCorners}
+                            onChange={(e) => setParsedStats({ ...parsedStats, awayCorners: e.target.value })}
+                            className="w-full bg-inputBg border border-borderBase rounded px-2 py-1 text-center font-mono text-textMain"
+                          />
+                        </div>
+                      </div>
+                      <div className="space-y-1">
+                        <label className="text-[10px] font-bold uppercase text-textMuted">Yellow H / A</label>
+                        <div className="flex gap-1">
+                          <input
+                            type="number"
+                            min={0}
+                            placeholder="—"
+                            value={parsedStats.homeYellow}
+                            onChange={(e) => setParsedStats({ ...parsedStats, homeYellow: e.target.value })}
+                            className="w-full bg-inputBg border border-borderBase rounded px-2 py-1 text-center font-mono text-textMain"
+                          />
+                          <input
+                            type="number"
+                            min={0}
+                            placeholder="—"
+                            value={parsedStats.awayYellow}
+                            onChange={(e) => setParsedStats({ ...parsedStats, awayYellow: e.target.value })}
+                            className="w-full bg-inputBg border border-borderBase rounded px-2 py-1 text-center font-mono text-textMain"
+                          />
+                        </div>
+                      </div>
+                      <div className="space-y-1">
+                        <label className="text-[10px] font-bold uppercase text-textMuted">Red H / A</label>
+                        <div className="flex gap-1">
+                          <input
+                            type="number"
+                            min={0}
+                            placeholder="—"
+                            value={parsedStats.homeRed}
+                            onChange={(e) => setParsedStats({ ...parsedStats, homeRed: e.target.value })}
+                            className="w-full bg-inputBg border border-borderBase rounded px-2 py-1 text-center font-mono text-textMain"
+                          />
+                          <input
+                            type="number"
+                            min={0}
+                            placeholder="—"
+                            value={parsedStats.awayRed}
+                            onChange={(e) => setParsedStats({ ...parsedStats, awayRed: e.target.value })}
+                            className="w-full bg-inputBg border border-borderBase rounded px-2 py-1 text-center font-mono text-textMain"
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <div className="flex flex-col gap-1">
+                        <label className="inline-flex items-center gap-1.5 text-[11px] text-textMuted cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={includeRedInCards}
+                            onChange={(e) => setIncludeRedInCards(e.target.checked)}
+                            className="rounded border-borderBase"
+                          />
+                          <span>Count red cards in total cards</span>
+                        </label>
+                        {statsMode === 'HT' && (
+                          <label className="inline-flex items-center gap-1.5 text-[11px] text-warning cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={applyHtCardsCorners}
+                              onChange={(e) => setApplyHtCardsCorners(e.target.checked)}
+                              className="rounded border-borderBase"
+                            />
+                            <span>Also update official Cards &amp; Corners now</span>
+                          </label>
+                        )}
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={applyParsedStatsToForm}
+                        className="px-3.5 py-1.5 rounded-md bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold"
+                      >
+                        Apply to Form
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
 
             {showAdvanced && status === 'FT' && (
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-borderBase/60">
