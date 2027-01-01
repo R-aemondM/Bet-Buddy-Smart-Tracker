@@ -1378,19 +1378,37 @@ const App: React.FC = () => {
               : effectiveVersusBets.filter(b => b.status === VersusBetStatus.PENDING).length
           }
         />
-        <MobileNavButton active={activeTab === 'stats'} onClick={() => setActiveTab('stats')} icon={BarChart3} label="Analytics" isVersus={appMode === 'versus'} />
-        <MobileNavButton active={activeTab === 'settled'} onClick={() => setActiveTab('settled')} icon={History} label="History" isVersus={appMode === 'versus'} />
-        <MobileNavButton
-          active={activeTab === 'create'}
+        <button
+          type="button"
           onClick={() => {
             if (appMode === 'solo') setEditingSlip(null);
             else setEditingVersusBet(null);
             setActiveTab('create');
           }}
-          icon={PlusCircle}
-          label={appMode === 'solo' ? 'New' : 'Duel'}
-          isVersus={appMode === 'versus'}
-        />
+          className="flex flex-col items-center justify-center py-0.5 min-h-[44px] gap-1 transition-colors"
+          aria-label={appMode === 'solo' ? 'New Bet' : 'New Duel'}
+        >
+          <span
+            className={`w-9 h-7 rounded-lg flex items-center justify-center text-white transition-colors ${
+              appMode === 'versus'
+                ? activeTab === 'create' ? 'bg-red-700' : 'bg-red-600'
+                : activeTab === 'create' ? 'bg-blue-700' : 'bg-primary'
+            }`}
+          >
+            <PlusCircle size={18} strokeWidth={2.2} />
+          </span>
+          <span
+            className={`text-[10px] font-semibold leading-none whitespace-nowrap ${
+              activeTab === 'create'
+                ? appMode === 'versus' ? 'text-red-500' : 'text-primary'
+                : 'text-textMain'
+            }`}
+          >
+            {appMode === 'solo' ? 'New Bet' : 'New Duel'}
+          </span>
+        </button>
+        <MobileNavButton active={activeTab === 'stats'} onClick={() => setActiveTab('stats')} icon={BarChart3} label="Analytics" isVersus={appMode === 'versus'} />
+        <MobileNavButton active={activeTab === 'settled'} onClick={() => setActiveTab('settled')} icon={History} label="History" isVersus={appMode === 'versus'} />
       </div>
 
       <main className="max-w-5xl mx-auto px-4 py-4 sm:py-8">
@@ -1474,17 +1492,6 @@ const App: React.FC = () => {
                         <History className="text-textMuted shrink-0" size={20} />
                         <span className="truncate">Recent Activity</span>
                       </h2>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditingSlip(null);
-                          setActiveTab('create');
-                        }}
-                        className="bg-primary hover:bg-blue-700 text-white px-3.5 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
-                      >
-                        <PlusCircle size={15} className="shrink-0" />
-                        <span>Add New Bet</span>
-                      </button>
                     </div>
                     <SlipList slips={slips.filter(s => selectedFolder === 'All' || s.folder === selectedFolder).slice(0, 5)} onUpdateSlip={handleUpdateSlip} onEditSlip={handleEditSlip} onDeleteSlip={handleDeleteSlip} currency={currency} />
                   </div>
